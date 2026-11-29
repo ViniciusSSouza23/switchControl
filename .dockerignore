@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+**/.nuxt
+**/.output
+**/dist
+.toolchain
+.pnpm-store
+Microsoft
+.git
+**/.env
+**/.env.local
+**/*.db
+test-results
+playwright-report

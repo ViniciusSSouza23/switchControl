@@ -1,0 +1,15 @@
+node_modules/
+.pnpm-store/
+.toolchain/
+.nuxt/
+.output/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.local
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

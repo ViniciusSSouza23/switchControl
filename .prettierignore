@@ -1,0 +1,9 @@
+.toolchain
+.pnpm-store
+Microsoft
+pnpm-lock.yaml
+**/.nuxt
+**/.output
+**/dist
+playwright-report
+test-results

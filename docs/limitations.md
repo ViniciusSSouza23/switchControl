@@ -1,0 +1,8 @@
+# Limitações e próximos passos
+
+- O SQLite e a fila local de escrita foram projetados para uma instância da API. Antes de escalar horizontalmente, avalie PostgreSQL, concorrência entre instâncias, backups e política de retenção.
+- O seed cria contas fictícias com senha compartilhada. A sessão é um cookie HTTP-only assinado e tem validade de oito horas. Em produção, use HTTPS, segredo de sessão gerenciado, rotação e autenticação corporativa. A interface `IdentityProvider` é o ponto para integrar Microsoft Entra ID e mapear grupos em perfis e escopos internos.
+- Client keys de navegador são identificadores públicos restritos ao projeto e ambiente. A API valida o escopo e aplica rate limiting em memória. Use flags da categoria Permission apenas na apresentação e valide permissões no backend da aplicação consumidora.
+- O SDK sincroniza por polling. O Kill Switch chega na próxima requisição bem-sucedida. Em indisponibilidade, um valor ainda válido pode permanecer em cache até expirar. Ajuste intervalo e TTL à criticidade da funcionalidade.
+- Os adapters GitHub e Azure DevOps normalizam payloads simulados. Integrações reais precisam autenticar a origem, deduplicar entregas por ID, validar o vínculo repositório/projeto e registrar a identidade da pipeline e o resultado do deployment. A versão visível corresponde ao último evento de sucesso, quando existe.
+- O módulo Nuxt experimental usa uma rota Nitro por instalação e escopo configurado. Contextos dinâmicos por visitante são aplicados pelo consumidor no cliente. A implantação SSR autenticada com contextos por usuário requer que o aplicativo derive e valide esse contexto no servidor.

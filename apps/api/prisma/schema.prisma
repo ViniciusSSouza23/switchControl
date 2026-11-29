@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id           String               @id @default(cuid())
+  name         String
+  slug         String               @unique
+  description  String               @default("")
+  status       String               @default("active")
+  revision     Int                  @default(0)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  environments ProjectEnvironment[]
+  flags        FeatureFlag[]
+  audit        AuditLog[]
+}
+
+model Environment {
+  code     String               @id
+  name     String
+  kind     String
+  projects ProjectEnvironment[]
+}
+
+model ProjectEnvironment {
+  projectId       String
+  environmentCode String
+  project         Project                    @relation(fields: [projectId], references: [id])
+  environment     Environment                @relation(fields: [environmentCode], references: [code])
+  configurations  FeatureFlagConfiguration[]
+  clientKey       ClientKey?
+  revisions       FlagRevision[]
+  audit           AuditLog[]
+
+  @@id([projectId, environmentCode])
+}
+
+model FeatureFlag {
+  id             String                     @id @default(cuid())
+  projectId      String
+  key            String
+  name           String
+  description    String                     @default("")
+  type           String
+  category       String
+  defaultValue   Json
+  owner          String                     @default("")
+  tags           Json
+  status         String                     @default("active")
+  expiresAt      DateTime?
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  project        Project                    @relation(fields: [projectId], references: [id])
+  configurations FeatureFlagConfiguration[]
+  revisions      FlagRevision[]
+  audit          AuditLog[]
+
+  @@unique([projectId, key])
+  @@unique([id, projectId])
+}
+
+model FeatureFlagConfiguration {
+  id              String             @id @default(cuid())
+  flagId          String
+  projectId       String
+  environmentCode String
+  enabled         Boolean
+  value           Json
+  offValue        Json
+  killSwitch      Boolean
+  rollout         Int
+  match           String
+  flag            FeatureFlag        @relation(fields: [flagId, projectId], references: [id, projectId])
+  environment     ProjectEnvironment @relation(fields: [projectId, environmentCode], references: [projectId, environmentCode])
+  rules           TargetingRule[]
+
+  @@unique([flagId, environmentCode])
+  @@index([projectId, environmentCode])
+}
+
+model TargetingRule {
+  id              String                   @id @default(cuid())
+  configurationId String
+  position        Int
+  attribute       String
+  operator        String
+  value           Json
+  configuration   FeatureFlagConfiguration @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+
+  @@unique([configurationId, position])
+}
+
+model FlagRevision {
+  id              String             @id @default(cuid())
+  flagId          String
+  projectId       String
+  environmentCode String
+  revision        Int
+  snapshot        Json
+  createdAt       DateTime           @default(now())
+  flag            FeatureFlag        @relation(fields: [flagId, projectId], references: [id, projectId])
+  environment     ProjectEnvironment @relation(fields: [projectId, environmentCode], references: [projectId, environmentCode])
+
+  @@unique([flagId, environmentCode, revision])
+  @@index([flagId, revision])
+}
+
+model AuditLog {
+  id              String              @id @default(cuid())
+  userId          String?
+  actor           String
+  projectId       String?
+  flagId          String?
+  environmentCode String?
+  operation       String
+  before          Json
+  after           Json
+  reason          String
+  revision        Int?
+  createdAt       DateTime            @default(now())
+  user            User?               @relation(fields: [userId], references: [id])
+  project         Project?            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  flag            FeatureFlag?        @relation(fields: [flagId, projectId], references: [id, projectId], onDelete: Restrict)
+  environment     ProjectEnvironment? @relation(fields: [projectId, environmentCode], references: [projectId, environmentCode], onDelete: Restrict)
+
+  @@index([projectId, revision])
+  @@index([flagId, createdAt])
+}
+
+model User {
+  id               String     @id @default(cuid())
+  username         String     @unique
+  name             String
+  passwordHash     String
+  sessionVersion   Int        @default(0)
+  roleId           String
+  environmentCodes Json?
+  role             Role       @relation(fields: [roleId], references: [id])
+  audit            AuditLog[]
+}
+
+model Role {
+  id    String @id
+  users User[]
+}
+
+model ClientKey {
+  id              String             @id @default(cuid())
+  projectId       String
+  environmentCode String
+  digest          String             @unique
+  publicKey       String
+  environment     ProjectEnvironment @relation(fields: [projectId, environmentCode], references: [projectId, environmentCode])
+
+  @@unique([projectId, environmentCode])
+}
+
+model IntegrationEvent {
+  id              String   @id @default(cuid())
+  provider        String
+  event           String
+  projectId       String
+  environmentCode String?
+  version         String?
+  references      Json
+  createdAt       DateTime @default(now())
+
+  @@index([projectId, createdAt])
+}

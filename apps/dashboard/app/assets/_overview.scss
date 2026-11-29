@@ -1,0 +1,240 @@
+.overview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.overview-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.overview-summary > div {
+  padding: 2px 16px;
+}
+
+.overview-summary > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+
+.overview-summary dt,
+.operations-metrics dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.overview-summary dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.overview-summary .el-statistic {
+  --el-statistic-content-font-size: 23px;
+  --el-statistic-content-font-weight: 700;
+  --el-statistic-content-color: currentColor;
+}
+
+.overview-details {
+  display: grid;
+  grid-template-areas:
+    'environments audit'
+    'maintenance audit';
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 16px;
+}
+
+.overview-environments {
+  grid-area: environments;
+}
+.overview-audit {
+  grid-area: audit;
+}
+.overview-maintenance {
+  grid-area: maintenance;
+}
+
+.panel.overview-panel {
+  padding: 0;
+  overflow: hidden;
+}
+
+.overview-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 50px;
+  padding: 11px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.overview-panel .overview-panel-header h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.overview-link {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.overview-empty {
+  padding: 14px 15px;
+  color: var(--muted);
+}
+
+.environment-table {
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.environment-table :is(th, td) {
+  padding: 8px 15px;
+  vertical-align: middle;
+}
+
+.environment-table th:first-child {
+  width: 28%;
+}
+.environment-table :is(th, td):last-child {
+  width: 18%;
+  text-align: end;
+}
+.environment-table tbody th {
+  background: transparent;
+  color: var(--text);
+}
+.environment-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+.environment-table tbody tr:hover {
+  background: var(--surface-alt);
+}
+.environment-table tbody td {
+  font-size: 13px;
+}
+
+.environment-table .production-row {
+  background: var(--production-bg);
+}
+
+.environment-table .production-row th {
+  color: var(--production);
+  box-shadow: inset 2px 0 var(--production);
+}
+
+.environment-level {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.operations-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.operations-metrics > div {
+  padding: 0 15px;
+}
+.operations-metrics > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+.operations-metrics dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.operations-metrics .el-statistic {
+  --el-statistic-content-font-size: 15px;
+  --el-statistic-content-font-weight: 650;
+}
+
+.overview-activity,
+.maintenance-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.overview-activity li,
+.maintenance-list li {
+  padding: 9px 15px;
+}
+
+.overview-activity li + li,
+.maintenance-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.overview-activity li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 108px);
+  align-items: baseline;
+  gap: 10px;
+}
+
+.overview-activity strong,
+.maintenance-list strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.overview-activity span,
+.overview-activity time,
+.maintenance-list span {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.overview-activity time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 940px) {
+  .overview-details {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    grid-template-areas: 'environments' 'audit' 'maintenance';
+  }
+}
+
+@media (max-width: 590px) {
+  .overview-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+  }
+  .overview-summary > div {
+    padding: 9px 12px;
+  }
+  .overview-summary > div:nth-child(3) {
+    border-inline-start: 0;
+  }
+  .overview-summary > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .environment-table :is(th, td),
+  .operations-metrics > div {
+    padding-inline: 10px;
+  }
+}

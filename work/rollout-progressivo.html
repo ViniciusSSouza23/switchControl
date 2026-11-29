@@ -1,0 +1,78 @@
+<section id="rollout-progressivo-exemplo" aria-labelledby="rollout-progressivo-title">
+  <style>
+    #rollout-progressivo-exemplo .rollout-example-control {
+      display: grid;
+      gap: calc(var(--font-size-base) * 0.5);
+      margin-block: calc(var(--font-size-base) * 0.75);
+    }
+
+    #rollout-progressivo-exemplo .rollout-example-numbers {
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+
+  <h2 id="rollout-progressivo-title">Novo checkout em UAT3</h2>
+  <div class="rollout-example-control">
+    <label class="form-label" for="rollout-progressivo-range">
+      Rollout <output for="rollout-progressivo-range" class="tabular-nums">10%</output>
+    </label>
+    <input id="rollout-progressivo-range" class="form-range" type="range" min="0" max="100" step="1" value="10" aria-valuetext="10%">
+    <div class="rollout-example-numbers text-small text-muted" aria-hidden="true"><span>0%</span><span>100%</span></div>
+  </div>
+
+  <table class="table table-sm" aria-label="Checkout de três contas de exemplo">
+    <thead>
+      <tr><th scope="col">Identificador</th><th scope="col" class="text-end">Grupo</th><th scope="col">Checkout exibido</th></tr>
+    </thead>
+    <tbody>
+      <tr data-bucket="5.694195651449263"><th scope="row"><code>conta-e</code></th><td class="text-end tabular-nums">5,69</td><td data-result>Novo checkout</td></tr>
+      <tr data-bucket="40.31939851120114"><th scope="row"><code>conta-f</code></th><td class="text-end tabular-nums">40,32</td><td data-result>Checkout atual</td></tr>
+      <tr data-bucket="88.20144850760698"><th scope="row"><code>conta-c</code></th><td class="text-end tabular-nums">88,20</td><td data-result>Checkout atual</td></tr>
+    </tbody>
+  </table>
+  <span class="sr-only" data-announcement aria-live="polite"></span>
+
+  <script>
+    (() => {
+      const root = document.getElementById('rollout-progressivo-exemplo')
+      const range = root.querySelector('input[type="range"]')
+      const output = root.querySelector('output')
+      const announcement = root.querySelector('[data-announcement]')
+      const accounts = Array.from(root.querySelectorAll('[data-bucket]'), row => ({
+        bucket: Number(row.dataset.bucket),
+        result: row.querySelector('[data-result]'),
+      }))
+
+      function updateCheckout() {
+        const rollout = range.valueAsNumber
+        output.value = rollout + '%'
+        range.setAttribute('aria-valuetext', output.value)
+        let enabled = 0
+        for (const account of accounts) {
+          const receivesNewCheckout = account.bucket < rollout
+          account.result.textContent = receivesNewCheckout ? 'Novo checkout' : 'Checkout atual'
+          if (receivesNewCheckout) enabled++
+        }
+        return enabled
+      }
+
+      function restoreRollout(state) {
+        const rollout = state?.modelContent?.rollout
+        if (Number.isInteger(rollout) && rollout >= 0 && rollout <= 100) range.value = rollout
+        updateCheckout()
+      }
+
+      restoreRollout(window.openai?.widgetState)
+      window.addEventListener('openai:set_globals', event => restoreRollout(event.detail.globals.widgetState))
+      range.addEventListener('input', updateCheckout)
+      range.addEventListener('change', () => {
+        const enabled = updateCheckout()
+        announcement.textContent = enabled + ' de ' + accounts.length + ' contas de exemplo no novo checkout.'
+        if (window.openai?.setWidgetState) {
+          window.openai.setWidgetState({ modelContent: { rollout: range.valueAsNumber } }).catch(() => {})
+        }
+      })
+    })()
+  </script>
+</section>

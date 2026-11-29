@@ -1,0 +1,32 @@
+name: feature-control
+x-app: &app
+  image: feature-control-platform:local
+  build: .
+services:
+  api:
+    <<: *app
+    command: ["sh", "-c", "pnpm db:setup && pnpm --filter @feature-control/api start"]
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: 4100
+      DATABASE_URL: file:/data/flags.db
+    ports: ["127.0.0.1:4100:4100"]
+    volumes: ["flags-data:/data"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  dashboard:
+    <<: *app
+    command: ["node", "apps/dashboard/.output/server/index.mjs"]
+    environment:
+      NITRO_HOST: 0.0.0.0
+      NITRO_PORT: 3000
+      NUXT_API_URL: http://api:4100
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  flags-data:
