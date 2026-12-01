@@ -67,9 +67,9 @@ a API com `pnpm --filter @feature-control/api start` e o dashboard com
 
 ### Render
 
-O `render.yaml` cria somente a API e o dashboard como Web Services Node gratuitos,
-na região Oregon, próxima ao banco Neon em `aws-us-west-2`. Cada serviço compila
-apenas o aplicativo e suas dependências. A Central de Pedidos fica fora do deploy.
+O `render.yaml` cria a API e o dashboard como Web Services Node gratuitos,
+na região Oregon, próxima ao banco Neon em `aws-us-west-2`, e a Central de Pedidos
+como site estático gratuito. Cada serviço compila o aplicativo e suas dependências.
 
 1. Envie para o GitHub as alterações da integração Neon e o `render.yaml`.
 2. No Render, escolha **New → Blueprint**, conecte o repositório
@@ -79,13 +79,16 @@ apenas o aplicativo e suas dependências. A Central de Pedidos fica fora do depl
    `.env.local`. Informe em `DEMO_PASSWORD` a senha inicial já usada no Neon
    (`demo-flags` no setup padrão). Essa variável não altera senhas de contas
    existentes. O Render gera `SESSION_SECRET` e preserva o valor entre reinícios.
-4. Quando o dashboard receber sua URL HTTPS, abra **switch-control-api →
-   Environment** e adicione `CORS_ORIGINS` com essa URL, sem barra final. Salve com
-   redeploy. O Blueprint preserva essa variável nos próximos syncs. A referência
-   `NUXT_API_URL` do dashboard aponta automaticamente para a URL pública da API,
-   sem depender da rede privada do Render.
-5. Aguarde os dois serviços ficarem disponíveis. Confira `/ready` na URL da API,
-   abra `/login` na URL do dashboard e valide uma alteração de flag.
+4. Cadastre a Central e suas flags executando o [setup](apps/central-de-pedidos/README.md)
+   com `FEATURE_CONTROL_API_URL` apontando para a API publicada. Informe em
+   `VITE_FLAGS_CLIENT_KEY` do site estático a chave pública de **UAT3** desse projeto.
+5. Quando o dashboard e a Central receberem suas URLs HTTPS, abra
+   **switch-control-api → Environment** e adicione `CORS_ORIGINS` com as duas
+   origens separadas por vírgula, sem barra final. Salve com redeploy. O Blueprint
+   preserva essa variável nos próximos syncs. As referências `NUXT_API_URL` e
+   `VITE_FLAGS_API_URL` apontam automaticamente para a URL pública da API.
+6. Aguarde os três serviços ficarem disponíveis. Confira `/ready` na URL da API,
+   abra `/login` na URL do dashboard e valide uma alteração de flag na Central.
 
 Os comandos usados pelo Blueprint também podem ser configurados manualmente:
 
@@ -93,11 +96,14 @@ Os comandos usados pelo Blueprint também podem ser configurados manualmente:
 | --- | --- | --- | --- |
 | API | `corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:api` | `npm run start:api` | `/ready` |
 | Dashboard | `corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:dashboard` | `npm run start:dashboard` | `/login` |
+| Central de Pedidos | `corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:central-de-pedidos` | Publicar `apps/central-de-pedidos/dist` | — |
 
 Mantenha a raiz do repositório como Root Directory e use Node 22. Na API,
 `API_HOST=0.0.0.0`, `API_PORT=10000`, `SECURE_COOKIE=true` e
 `DATABASE_TRANSACTION_TIMEOUT_MS=30000`. No dashboard, `NITRO_HOST=0.0.0.0` e
 `NITRO_PORT=10000`. Os demais valores e referências estão no `render.yaml`.
+As variáveis `VITE_FLAGS_*` entram no build estático; alterá-las exige novo deploy
+da Central. Use apenas a client key pública de avaliação nesse aplicativo.
 
 A inicialização da API aplica as migrations e executa o seed idempotente antes de
 abrir a porta. Os dados ficam no Neon quando as instâncias gratuitas suspendem ou

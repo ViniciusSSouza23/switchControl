@@ -29,7 +29,7 @@ services:
         sync: false
       - key: DEMO_PASSWORD
         sync: false
-    # Configure CORS_ORIGINS with the dashboard's assigned HTTPS URL after creation.
+    # Configure CORS_ORIGINS with the dashboard and orders site's assigned HTTPS URLs.
     # Render preserves manually configured variables omitted from this file.
 
   - type: web
@@ -55,3 +55,26 @@ services:
           name: switch-control-api
           type: web
           envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: switch-control-central-de-pedidos
+    runtime: static
+    repo: https://github.com/ViniciusSSouza23/switchControl
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:central-de-pedidos
+    staticPublishPath: apps/central-de-pedidos/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_FLAGS_API_URL
+        fromService:
+          name: switch-control-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_FLAGS_PROJECT
+        value: central-de-pedidos
+      - key: VITE_FLAGS_ENVIRONMENT
+        value: UAT3
+      - key: VITE_FLAGS_CLIENT_KEY
+        sync: false

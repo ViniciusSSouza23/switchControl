@@ -25,6 +25,32 @@ Se a API ou as credenciais locais forem personalizadas, passe `FEATURE_CONTROL_A
 
 O SDK sincroniza a cada dois segundos. Em caso de indisponibilidade, ele pode usar o cache em memória por até 30 segundos e depois usa os valores padrão. Pedidos já registrados preservam seus dados.
 
+## Publicar no Render
+
+O [Blueprint do workspace](../../render.yaml) inclui este aplicativo como site
+estático. Use a raiz do repositório para o build `npm run build:central-de-pedidos`
+e publique `apps/central-de-pedidos/dist`.
+
+Execute o setup com `FEATURE_CONTROL_API_URL` apontando para a API publicada.
+No site, configure `VITE_FLAGS_API_URL` com essa mesma URL,
+`VITE_FLAGS_PROJECT=central-de-pedidos`, `VITE_FLAGS_ENVIRONMENT=UAT3` e
+`VITE_FLAGS_CLIENT_KEY` com a chave pública de UAT3 criada pelo setup. Adicione
+a origem HTTPS do site ao `CORS_ORIGINS` da API, preservando a origem do dashboard.
+As variáveis do Vite são incorporadas no build; publique novamente se alterá-las.
+
+## Publicar no Render
+
+O [Blueprint do workspace](../../render.yaml) inclui este aplicativo como site
+estático. Use a raiz do repositório para o build `npm run build:central-de-pedidos`
+e publique `apps/central-de-pedidos/dist`.
+
+Execute o setup com `FEATURE_CONTROL_API_URL` apontando para a API publicada.
+No site, configure `VITE_FLAGS_API_URL` com essa mesma URL,
+`VITE_FLAGS_PROJECT=central-de-pedidos`, `VITE_FLAGS_ENVIRONMENT=UAT3` e
+`VITE_FLAGS_CLIENT_KEY` com a chave pública de UAT3 criada pelo setup. Adicione
+a origem HTTPS do site ao `CORS_ORIGINS` da API, preservando a origem do dashboard.
+As variáveis do Vite são incorporadas no build; publique novamente se alterá-las.
+
 ## Levar o exemplo para outro projeto Vue
 
 1. Cadastre seu projeto no dashboard, crie as flags com os tipos esperados pelo aplicativo e copie a client key pública na aba **Ambientes**.

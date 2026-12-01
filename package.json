@@ -12,6 +12,7 @@
     "build": "pnpm --filter @feature-control/api db:generate && pnpm -r --workspace-concurrency=2 build",
     "build:api": "pnpm --filter @feature-control/api db:generate && pnpm --filter @feature-control/api... build",
     "build:dashboard": "pnpm --filter @feature-control/dashboard... build",
+    "build:central-de-pedidos": "pnpm --filter @feature-control/central-de-pedidos... build",
     "start:api": "pnpm db:setup && pnpm --filter @feature-control/api start",
     "start:dashboard": "node apps/dashboard/.output/server/index.mjs",
     "typecheck": "pnpm -r --workspace-concurrency=2 typecheck",
