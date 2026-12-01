@@ -711,8 +711,7 @@ html:has(.mobile-sidebar[open]) {
   color: var(--accent);
   text-decoration: none;
 }
-.tabs a.active,
-.tabs a.router-link-exact-active {
+.tabs a[aria-current='page'] {
   border-bottom-color: var(--button);
   color: var(--accent);
 }
