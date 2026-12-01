@@ -16,16 +16,41 @@ type Summary = {
 }
 
 const { data, status, error, refresh } = useAsyncData('overview', () => api<Summary>('/summary'))
+const store = usePlatform()
 const metrics = [
-  { key: 'projects', label: 'Projetos' },
-  { key: 'flags', label: 'Flags cadastradas' },
-  { key: 'enabled', label: 'Ativas em algum ambiente' },
-  { key: 'expired', label: 'Flags expiradas' },
+  {
+    key: 'projects',
+    label: 'Projetos',
+    icon: 'lucide:folder-kanban',
+    detail: 'Aplicações no workspace',
+    tone: 'blue',
+  },
+  {
+    key: 'flags',
+    label: 'Flags cadastradas',
+    icon: 'lucide:flag',
+    detail: 'Funcionalidades sob controle',
+    tone: 'violet',
+  },
+  {
+    key: 'enabled',
+    label: 'Flags habilitadas',
+    icon: 'lucide:toggle-right',
+    detail: 'Ativas em pelo menos um ambiente',
+    tone: 'green',
+  },
+  {
+    key: 'expired',
+    label: 'Flags expiradas',
+    icon: 'lucide:calendar-clock',
+    detail: 'Prazos de remoção vencidos',
+    tone: 'amber',
+  },
 ] as const
 const operationalMetrics = [
   { key: 'inactive', label: 'Inativas' },
   { key: 'partial', label: 'Rollout parcial' },
-  { key: 'killSwitch', label: 'Categoria Kill Switch' },
+  { key: 'killSwitch', label: 'Flags de Kill Switch' },
 ] as const
 const operations: Record<string, string> = {
   'user.created': 'Usuário cadastrado',
@@ -58,27 +83,59 @@ const distribution = computed(() =>
 
 <template>
   <header class="overview-heading">
-    <h1>Visão geral</h1>
-    <NuxtLink class="button secondary" to="/projects">
-      Ver projetos <Icon name="lucide:arrow-right" />
-    </NuxtLink>
+    <div>
+      <span class="eyebrow">Seu workspace</span>
+      <h1>Visão geral</h1>
+      <p>Suas funcionalidades, do desenvolvimento à produção.</p>
+    </div>
+    <div class="actions">
+      <ElButton :loading="status === 'pending'" @click="refresh()"
+        ><Icon name="lucide:refresh-cw" /> Atualizar</ElButton
+      >
+      <NuxtLink v-if="store.selected" class="button" :to="'/projects/' + store.project + '/flags'"
+        >Gerenciar flags <Icon name="lucide:arrow-up-right"
+      /></NuxtLink>
+    </div>
   </header>
 
   <LoadState :pending="status === 'pending'" :error="error" @retry="refresh()">
     <template v-if="data">
       <dl class="overview-summary" aria-label="Resumo de feature flags">
-        <div v-for="metric in metrics" :key="metric.key">
-          <dt>{{ metric.label }}</dt>
+        <div v-for="metric in metrics" :key="metric.key" class="summary-card" :class="'tone-' + metric.tone">
+          <dt>
+            <span>{{ metric.label }}</span><span class="summary-icon"><Icon :name="metric.icon" /></span>
+          </dt>
           <dd :class="{ error: metric.key === 'expired' && data[metric.key] > 0 }">
             <ElStatistic :value="data[metric.key]" group-separator="." />
           </dd>
+          <small>{{ metric.detail }}</small>
         </div>
       </dl>
+
+      <section v-if="store.selected" class="overview-project panel" aria-labelledby="current-project-title">
+        <span class="project-symbol"><Icon name="lucide:folder-open" /></span>
+        <div class="overview-project-copy">
+          <span class="eyebrow">Continue no seu projeto</span>
+          <h2 id="current-project-title">{{ store.selected.name }}</h2>
+          <p>
+            {{ store.selected.flagCount }} flags <span aria-hidden="true">·</span>
+            {{ store.selected.environments.length }} ambientes <span aria-hidden="true">·</span>
+            <code>{{ store.selected.slug }}</code>
+          </p>
+        </div>
+        <NuxtLink class="text-link" :to="'/projects/' + store.project + '/flags'"
+          >Abrir projeto <Icon name="lucide:arrow-right"
+        /></NuxtLink>
+      </section>
 
       <div class="overview-details">
         <section class="panel overview-panel overview-environments" aria-labelledby="overview-environments">
           <header class="overview-panel-header">
-            <h2 id="overview-environments">Distribuição por ambiente</h2>
+            <div>
+              <h2 id="overview-environments">Distribuição por ambiente</h2>
+              <p>Flags habilitadas em todos os projetos ativos.</p>
+            </div>
+            <span class="pill">{{ distribution.length }} ambientes</span>
           </header>
           <p v-if="!distribution.length" class="overview-empty">Sem flags ativas no catálogo.</p>
           <table v-else class="environment-table">
@@ -86,7 +143,7 @@ const distribution = computed(() =>
               <tr>
                 <th scope="col">Ambiente</th>
                 <th scope="col">Habilitadas</th>
-                <th scope="col">Total</th>
+                <th scope="col">Proporção</th>
               </tr>
             </thead>
             <tbody>
@@ -96,7 +153,11 @@ const distribution = computed(() =>
                 :class="{ 'production-row': code === 'PROD' }"
               >
                 <th scope="row">
-                  <code>{{ code }}</code>
+                  <span class="environment-name"
+                    ><span class="environment-dot" :class="{ production: code === 'PROD' }"></span
+                    ><code>{{ code }}</code
+                    ><span v-if="code === 'PROD'" class="environment-production-label">Produção</span></span
+                  >
                 </th>
                 <td>
                   <div class="environment-level">
@@ -107,10 +168,12 @@ const distribution = computed(() =>
                       :show-text="false"
                       :color="code === 'PROD' ? 'var(--production)' : 'var(--chart)'"
                     />
-                    <span>{{ value.enabled }}</span>
+                    <span
+                      >{{ value.enabled }} <span class="muted">/ {{ value.total }}</span></span
+                    >
                   </div>
                 </td>
-                <td>{{ value.total }}</td>
+                <td>{{ Math.round((value.enabled / Math.max(value.total, 1)) * 100) }}%</td>
               </tr>
             </tbody>
           </table>
@@ -124,31 +187,61 @@ const distribution = computed(() =>
 
         <section class="panel overview-panel overview-audit" aria-labelledby="overview-audit">
           <header class="overview-panel-header">
-            <h2 id="overview-audit">Alterações recentes</h2>
-            <NuxtLink class="overview-link" to="/audit">Ver auditoria</NuxtLink>
+            <div>
+              <h2 id="overview-audit">Atividade recente</h2>
+              <p>O histórico das suas últimas alterações.</p>
+            </div>
+            <NuxtLink class="overview-link" to="/audit" aria-label="Ver auditoria"
+              >Ver todas <Icon name="lucide:arrow-up-right"
+            /></NuxtLink>
           </header>
           <p v-if="!data.recent.length" class="overview-empty">
             As alterações aparecem aqui após o primeiro registro.
           </p>
           <ul v-else class="overview-activity">
             <li v-for="event in data.recent" :key="event.id">
-              <div>
-                <strong>{{ event.flag?.key ?? event.project?.name ?? 'Usuários' }}</strong>
-                <span>
-                  {{ operations[event.operation] ?? event.operation }} ·
-                  {{ event.environmentCode ?? event.project?.name ?? 'Plataforma' }} · {{ event.actor }}
-                </span>
+              <span class="activity-marker"
+                ><Icon
+                  :name="
+                    event.operation.startsWith('configuration')
+                      ? 'lucide:sliders-horizontal'
+                      : 'lucide:git-commit-horizontal'
+                  "
+              /></span>
+              <div class="activity-copy">
+                <strong>{{ operations[event.operation] ?? event.operation }}</strong>
+                <span
+                  ><code v-if="event.flag">{{ event.flag.key }}</code
+                  ><template v-else>{{ event.project?.name ?? 'Usuários' }}</template></span
+                >
+                <div class="activity-meta">
+                  <span
+                    >{{ event.actor
+                    }}<template v-if="event.environmentCode">
+                      <span aria-hidden="true">·</span> {{ event.environmentCode }}</template
+                    ></span
+                  ><time :datetime="event.createdAt">{{ dateTime.format(new Date(event.createdAt)) }}</time>
+                </div>
               </div>
-              <time :datetime="event.createdAt">{{ dateTime.format(new Date(event.createdAt)) }}</time>
             </li>
           </ul>
         </section>
 
         <section class="panel overview-panel overview-maintenance" aria-labelledby="overview-maintenance">
           <header class="overview-panel-header">
-            <h2 id="overview-maintenance">Alertas de manutenção</h2>
+            <div>
+              <h2 id="overview-maintenance">Atenção ao catálogo</h2>
+              <p>Cuidados que mantêm suas flags organizadas.</p>
+            </div>
+            <span v-if="alerts.length" class="pill warn">{{ alerts.length }}</span>
           </header>
-          <p v-if="!alerts.length" class="overview-empty">Sem alertas de manutenção.</p>
+          <div v-if="!alerts.length" class="maintenance-ok">
+            <Icon name="lucide:circle-check" />
+            <div>
+              <strong>Tudo em dia por aqui</strong>
+              <p>Nenhum alerta de manutenção no catálogo.</p>
+            </div>
+          </div>
           <ul v-else class="maintenance-list">
             <li v-for="item in alerts.slice(0, 8)" :key="item.project + item.flag + item.kind">
               <strong :class="{ error: item.kind === 'expired' }">{{ item.flag }}</strong>

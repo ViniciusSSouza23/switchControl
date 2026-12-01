@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { canOpenPage, homePath, roleLabels } from '~/services/access'
+import { canOpenPage, roleLabels } from '~/services/access'
 import { api, errorMessage } from '~/services/api'
 
 const store = usePlatform()
@@ -62,80 +62,42 @@ async function logout() {
 }
 onMounted(() => {
   void store.loadProjects().catch((error) => store.notify(errorMessage(error), true))
+  const desktop = window.matchMedia('(min-width: 1100px)')
+  const handleResize = () => {
+    if (desktop.matches) closeMenu()
+  }
+  desktop.addEventListener('change', handleResize)
+  onBeforeUnmount(() => desktop.removeEventListener('change', handleResize))
 })
 </script>
 
 <template>
   <div class="workspace">
     <a class="skip-link" href="#main-content">Ir para o conteúdo</a>
+    <aside class="sidebar desktop-sidebar" aria-label="Menu principal">
+      <WorkspaceSidebar :items="items" :project-links="projectLinks" :active-path="activeLink?.path" />
+    </aside>
     <dialog
       id="sidebar"
       ref="sidebar"
-      class="sidebar"
+      class="sidebar mobile-sidebar"
       aria-label="Menu principal"
       @click.self="closeMenu"
       @close="menuOpen = false"
     >
-      <div class="sidebar-content">
-        <div class="sidebar-top">
-          <NuxtLink
-            class="brand-link"
-            :to="homePath(store.user)"
-            aria-label="Página inicial do Switch Control"
-            @click="closeMenu"
-          >
-            <WorkspaceBrand />
-          </NuxtLink>
-          <ElButton
-            class="icon-button menu-close"
-            title="Fechar menu"
-            aria-label="Fechar menu"
-            autofocus
-            @click="closeMenu"
-          >
-            <Icon name="lucide:x" />
-          </ElButton>
-        </div>
-        <nav aria-label="Navegação principal">
-          <div class="nav-group">
-            <p class="nav-heading">Plataforma</p>
-            <NuxtLink
-              v-for="item in items"
-              :key="item.path"
-              :to="item.path"
-              :title="item.label"
-              :aria-label="item.label"
-              :class="{ 'nav-active': activeLink?.path === item.path }"
-              @click="closeMenu"
-            >
-              <Icon :name="item.icon" /><span>{{ item.label }}</span>
-            </NuxtLink>
-          </div>
-          <div v-if="projectLinks.length" class="nav-group project-nav">
-            <p class="nav-heading">Projeto selecionado</p>
-            <NuxtLink
-              v-for="item in projectLinks"
-              :key="item.path"
-              :to="item.path"
-              :title="item.label"
-              :aria-label="item.label"
-              :class="{ 'nav-active': activeLink?.path === item.path }"
-              @click="closeMenu"
-            >
-              <Icon :name="item.icon" /><span>{{ item.label }}</span>
-            </NuxtLink>
-          </div>
-        </nav>
-        <div class="sidebar-foot" title="Ambiente de demonstração">
-          <Icon name="lucide:flask-conical" aria-hidden="true" /><span>Ambiente de demonstração</span>
-        </div>
-      </div>
+      <WorkspaceSidebar
+        :items="items"
+        :project-links="projectLinks"
+        :active-path="activeLink?.path"
+        mobile
+        @navigate="closeMenu"
+      />
     </dialog>
     <div class="workspace-main">
       <header class="bar">
         <div class="bar-start">
           <ElButton
-            class="icon-button"
+            class="icon-button menu-trigger"
             title="Abrir menu"
             aria-label="Abrir menu"
             aria-haspopup="dialog"
@@ -146,9 +108,9 @@ onMounted(() => {
             <Icon name="lucide:menu" />
           </ElButton>
           <div class="breadcrumb">
-            <span>Switch Control</span><Icon name="lucide:chevron-right" /><strong>{{
-              activeLink?.label ?? 'Projeto'
-            }}</strong>
+            <span>{{ route.params.project ? (store.selected?.name ?? 'Projeto') : 'Workspace' }}</span><Icon
+              name="lucide:chevron-right"
+            /><strong>{{ activeLink?.label ?? 'Projeto' }}</strong>
           </div>
         </div>
         <div class="bar-controls">
@@ -164,7 +126,9 @@ onMounted(() => {
             <span class="avatar" aria-hidden="true">{{ initials }}</span>
             <span class="user-details">
               <strong>{{ store.user.name }}</strong>
-              <small v-if="store.user.name !== roleLabels[store.user.role]">{{ roleLabels[store.user.role] }}</small>
+              <small v-if="store.user.name !== roleLabels[store.user.role]">{{
+                roleLabels[store.user.role]
+              }}</small>
             </span>
           </div>
           <ElButton class="icon-button" title="Sair" aria-label="Sair" @click="logout">

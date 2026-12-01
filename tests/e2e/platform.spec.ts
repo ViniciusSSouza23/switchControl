@@ -7,14 +7,71 @@ async function chooseOption(page: Page, select: Locator, label: string) {
   await page.getByRole('option', { name: label, exact: true }).click()
 }
 
+async function navigateWorkspace(page: Page, label: string) {
+  const menu = page.getByRole('button', { name: 'Abrir menu', exact: true })
+  if (await menu.isVisible()) await menu.click()
+  await page
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: label, exact: true })
+    .click()
+}
+
+test('mantém o contexto de ambiente na busca e oferece navegação acessível no celular', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('Usuário', { exact: true }).fill('admin')
+  await page.getByLabel('Senha', { exact: true }).fill('demo-flags')
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Navegação principal' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Abrir menu', exact: true })).toBeHidden()
+  await page.goto('/projects/ecommerce/flags')
+  const search = page.getByRole('searchbox', { name: 'Buscar flags' })
+  await search.fill('bemobi')
+  await expect(page.locator('[data-testid^="flag-"]')).toHaveCount(1)
+  await expect(page.getByTestId('flag-bemobi-payment')).toBeVisible()
+  await page.getByRole('button', { name: 'Filtros', exact: true }).click()
+  await chooseOption(page, page.getByRole('combobox', { name: 'Categoria', exact: true }), 'Operacional')
+  await expect(page.getByText('Nenhuma flag corresponde aos filtros. Experimente outra busca.')).toBeVisible()
+  await page.getByRole('button', { name: 'Limpar filtros' }).click()
+  await expect(page.locator('[data-testid^="flag-"]')).toHaveCount(9)
+  await chooseOption(page, page.getByRole('combobox', { name: 'Ambiente', exact: true }), 'PROD')
+  await expect(page.getByText('Produção: alterações exigem confirmação adicional.')).toBeVisible()
+  await page.getByRole('switch', { name: 'bemobi-payment em PROD' }).press('Enter')
+  const confirmation = page.getByRole('dialog')
+  await confirmation.getByLabel('Motivo da alteração').fill('Conferir proteção visual de produção')
+  await expect(confirmation.getByRole('button', { name: 'Confirmar', exact: true })).toBeDisabled()
+  await confirmation.getByRole('button', { name: 'Cancelar', exact: true }).click()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileToggle = page.getByRole('switch', { name: 'bemobi-payment em PROD' }).locator('..')
+  await expect(mobileToggle).toBeVisible()
+  const toggleBounds = await mobileToggle.boundingBox()
+  expect(toggleBounds).not.toBeNull()
+  expect(toggleBounds!.x + toggleBounds!.width).toBeLessThanOrEqual(390)
+  const menu = page.getByRole('button', { name: 'Abrir menu', exact: true })
+  await menu.click()
+  await expect(page.getByRole('dialog', { name: 'Menu principal' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Menu principal' })).toBeHidden()
+  await expect(menu).toBeFocused()
+  await menu.click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.getByRole('dialog', { name: 'Menu principal' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Navegação principal' })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await navigateWorkspace(page, 'Projetos')
+  await expect(page.getByRole('heading', { name: 'Projetos', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
 test('reflete a ativação e a desativação na API e mantém outros ambientes', async ({ page, request }) => {
   const otherEnvironments = ['ST1', 'ST2', 'ST3', 'UAT1', 'UAT2', 'UAT4', 'PROD']
 
   async function evaluate(environment: string) {
     const result = await request.post(apiUrl + '/api/v1/evaluate', {
-      headers: { 'x-client-key': 'demo-ecommerce-' + environment }, data: { project: 'ecommerce', environment },
+      headers: { 'x-client-key': 'demo-ecommerce-' + environment },
+      data: { project: 'ecommerce', environment },
     })
-    expect(result.ok(), 'HTTP ' + result.status() + ': ' + await result.text()).toBe(true)
+    expect(result.ok(), 'HTTP ' + result.status() + ': ' + (await result.text())).toBe(true)
     return (await result.json()).flags['bemobi-payment']
   }
   const before = await Promise.all(otherEnvironments.map(evaluate))
@@ -23,14 +80,14 @@ test('reflete a ativação e a desativação na API e mantém outros ambientes',
   await page.getByLabel('Senha').fill('demo-flags')
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible()
-  await page.getByRole('button', { name: 'Abrir menu', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Navegação principal' })
-    .getByRole('link', { name: 'Projetos', exact: true }).click()
+  await navigateWorkspace(page, 'Projetos')
   await expect(page.getByRole('dialog', { name: 'Menu principal' })).not.toBeVisible()
   await page.getByRole('link', { name: 'E-commerce Core', exact: true }).click()
   await expect(page).toHaveURL('/projects/ecommerce')
-  await page.getByRole('navigation', { name: 'Navegação do projeto' })
-    .getByRole('link', { name: 'Feature flags', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Navegação do projeto' })
+    .getByRole('link', { name: 'Feature flags', exact: true })
+    .click()
   await chooseOption(page, page.getByRole('combobox', { name: 'Ambiente', exact: true }), 'UAT3')
   expect(await evaluate('UAT3')).toBe(false)
 
@@ -100,8 +157,7 @@ test('permite ao administrador alterar o nível de uma conta e consultar a audit
   await page.getByLabel('Senha').fill('demo-flags')
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page).toHaveURL('/dashboard')
-  await page.getByRole('button', { name: 'Abrir menu', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Usuários' }).click()
+  await navigateWorkspace(page, 'Usuários')
 
   const profile = page.getByRole('combobox', { name: 'Perfil de viewer' })
   const account = page.getByRole('row').filter({ has: profile })
@@ -138,7 +194,9 @@ test('cadastra um usuário no dashboard e entra com a nova conta', async ({ page
   await registration.getByLabel('Motivo do cadastro').fill('Validar cadastro pelo dashboard')
   await registration.getByRole('button', { name: 'Cadastrar', exact: true }).click()
   await expect(registration).toHaveCount(0)
-  const account = page.getByRole('row').filter({ has: page.getByRole('combobox', { name: 'Perfil de analista-e2e' }) })
+  const account = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('combobox', { name: 'Perfil de analista-e2e' }) })
   await expect(account.getByRole('cell', { name: 'Qualidade', exact: true })).toBeVisible()
 
   await page.goto('/audit')
@@ -158,8 +216,7 @@ test('permite ao usuário trocar a própria senha em Configurações', async ({ 
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page).toHaveURL('/projects')
 
-  await page.getByRole('button', { name: 'Abrir menu', exact: true }).click()
-  await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Configurações' }).click()
+  await navigateWorkspace(page, 'Configurações')
   const form = page.getByRole('form', { name: 'Alterar senha' })
   const newPassword = 'Senha nova de teste 123!'
   await form.getByLabel('Senha atual', { exact: true }).fill('demo-flags')
