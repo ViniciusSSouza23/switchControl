@@ -197,7 +197,7 @@ function expired(flag: FeatureFlag) {
       ><strong
         >{{ data?.total ?? 0 }} {{ data?.total === 1 ? 'flag encontrada' : 'flags encontradas' }}</strong
       >
-      <span v-if="selectedCode">em {{ selectedCode }}</span></span
+      <span v-if="selectedCode">&nbsp;em {{ selectedCode }}</span></span
     ><ElButton v-if="hasFilters" link @click="clearFilters"><Icon name="lucide:x" /> Limpar filtros</ElButton
     ><span v-else>Configurações independentes por ambiente</span>
   </div>
