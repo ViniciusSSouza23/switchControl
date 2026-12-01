@@ -5,6 +5,7 @@ export default defineConfig({
   format: ['esm'],
   outExtension: () => ({ js: '.mjs' }),
   noExternal: ['@feature-control/shared-types'],
+  external: ['../generated/postgresql/index.js'],
   clean: true,
   target: 'node22',
 })

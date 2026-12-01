@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import { defaultEnvironments, matchesType, newConfiguration, permissions } from '@feature-control/shared-types'
 import type { Configuration, Environment, FeatureFlag, Project, Role } from '@feature-control/shared-types'
 import { ApiError } from '../domain/errors'
+import { settings } from '../config'
 import { confirmProduction, hashPassword, requireEnvironment, requireRole, toAccount } from '../providers/auth'
 import type { Actor } from '../providers/auth'
 import {
@@ -22,7 +23,7 @@ const accountFields = { id: true, username: true, name: true, roleId: true, envi
 export function createAdminService(db: PrismaClient) {
   let previous: Promise<unknown> = Promise.resolve()
   function write<T>(run: (tx: Transaction) => Promise<T>): Promise<T> {
-    const result = previous.then(() => db.$transaction(run, { timeout: 10000 }))
+    const result = previous.then(() => db.$transaction(run, { timeout: settings.transactionTimeoutMs }))
     previous = result.catch(() => undefined)
     return result
   }

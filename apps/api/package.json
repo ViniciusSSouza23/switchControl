@@ -9,7 +9,8 @@
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json",
     "db:setup": "node scripts/db.mjs",
-    "db:generate": "prisma generate"
+    "db:generate": "node scripts/generate.mjs",
+    "test:neon": "node scripts/verify-neon.mjs"
   },
   "dependencies": {
     "@feature-control/shared-types": "workspace:*",

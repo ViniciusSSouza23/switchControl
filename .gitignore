@@ -13,3 +13,6 @@ test-results/
 *.db-journal
 *.db-wal
 *.db-shm
+.neon
+apps/api/generated/
+apps/api/prisma/postgresql/schema.prisma

@@ -7,6 +7,8 @@ node_modules
 .pnpm-store
 Microsoft
 .git
+.neon
+**/generated/postgresql
 **/.env
 **/.env.local
 **/*.db

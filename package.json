@@ -9,12 +9,17 @@
   "scripts": {
     "db:setup": "pnpm --filter @feature-control/api db:setup",
     "dev": "pnpm --filter @feature-control/vue... build && pnpm --parallel --filter @feature-control/api --filter @feature-control/dashboard dev",
-    "build": "pnpm -r --workspace-concurrency=2 build",
+    "build": "pnpm --filter @feature-control/api db:generate && pnpm -r --workspace-concurrency=2 build",
+    "build:api": "pnpm --filter @feature-control/api db:generate && pnpm --filter @feature-control/api... build",
+    "build:dashboard": "pnpm --filter @feature-control/dashboard... build",
+    "start:api": "pnpm db:setup && pnpm --filter @feature-control/api start",
+    "start:dashboard": "node apps/dashboard/.output/server/index.mjs",
     "typecheck": "pnpm -r --workspace-concurrency=2 typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:neon": "pnpm --filter @feature-control/api test:neon"
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",
@@ -32,5 +37,9 @@
     "vitest": "^3.2.4",
     "vue": "^3.5.20",
     "vue-tsc": "^3.0.6"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.13",
+    "@neon/env": "^2.1.16"
   }
 }

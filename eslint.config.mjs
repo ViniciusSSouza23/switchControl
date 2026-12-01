@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint'
 import vue from 'eslint-plugin-vue'
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', '**/.toolchain/**', '**/.pnpm-store/**', '**/test-results/**', '**/playwright-report/**', 'Microsoft/**'] },
+  { ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', '**/.toolchain/**', '**/.pnpm-store/**', '**/generated/**', '**/test-results/**', '**/playwright-report/**', 'Microsoft/**'] },
   { ...eslint.configs.recommended, files: ['**/*.ts', '**/*.mjs'] },
   ...tseslint.configs.recommended,
   ...vue.configs['flat/essential'],

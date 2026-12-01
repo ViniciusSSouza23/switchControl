@@ -14,7 +14,7 @@ test('reflete a ativação e a desativação na API e mantém outros ambientes',
     const result = await request.post(apiUrl + '/api/v1/evaluate', {
       headers: { 'x-client-key': 'demo-ecommerce-' + environment }, data: { project: 'ecommerce', environment },
     })
-    expect(result.ok()).toBe(true)
+    expect(result.ok(), 'HTTP ' + result.status() + ': ' + await result.text()).toBe(true)
     return (await result.json()).flags['bemobi-payment']
   }
   const before = await Promise.all(otherEnvironments.map(evaluate))

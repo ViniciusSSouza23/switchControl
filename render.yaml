@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: switch-control-api
+    runtime: node
+    plan: free
+    region: oregon
+    repo: https://github.com/ViniciusSSouza23/switchControl
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:api
+    startCommand: npm run start:api
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_PORT
+        value: "10000"
+      - key: DATABASE_TRANSACTION_TIMEOUT_MS
+        value: "30000"
+      - key: SECURE_COOKIE
+        value: "true"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false
+    # Configure CORS_ORIGINS with the dashboard's assigned HTTPS URL after creation.
+    # Render preserves manually configured variables omitted from this file.
+
+  - type: web
+    name: switch-control-dashboard
+    runtime: node
+    plan: free
+    region: oregon
+    repo: https://github.com/ViniciusSSouza23/switchControl
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:dashboard
+    startCommand: npm run start:dashboard
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NITRO_HOST
+        value: 0.0.0.0
+      - key: NITRO_PORT
+        value: "10000"
+      - key: NUXT_API_URL
+        fromService:
+          name: switch-control-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

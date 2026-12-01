@@ -1,11 +1,11 @@
-import { PrismaClient } from '@prisma/client'
 import { defaultEnvironments, newConfiguration, roles } from '@feature-control/shared-types'
 import type { Configuration, FeatureFlag } from '@feature-control/shared-types'
 import { settings } from '../src/config'
+import { createDatabaseClient } from '../src/database'
 import { hashPassword } from '../src/providers/auth'
 import { dbJson, linkEnvironment, saveConfiguration } from '../src/repositories/flags'
 
-const db = new PrismaClient({ datasourceUrl: settings.databaseUrl })
+const db = createDatabaseClient(settings.databaseUrl)
 const projects = [
   ['ecommerce', 'E-commerce Core'], ['migracao-v2', 'Migração V2'], ['portabilidade', 'Portabilidade'],
   ['aquisicao', 'Aquisição'], ['trifurcacao', 'Trifurcação'], ['tim-negocia', 'TIM Negocia'],
@@ -65,7 +65,7 @@ try {
         }
       }
     }
-  }, { timeout: 30000 })
+  }, { timeout: 120000 })
 } finally {
   await db.$disconnect()
 }

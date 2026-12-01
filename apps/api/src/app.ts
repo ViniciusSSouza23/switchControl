@@ -4,15 +4,16 @@ import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
-import { Prisma, PrismaClient } from '@prisma/client'
+import type { PrismaClient } from '@prisma/client'
 import { ZodError } from 'zod'
 import { settings } from './config'
+import { createDatabaseClient, isUniqueConstraintError } from './database'
 import { ApiError } from './domain/errors'
 import { registerRoutes } from './routes'
 
 export async function createApp(options: { db?: PrismaClient; logger?: boolean } = {}) {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 64 * 1024 })
-  const db = options.db ?? new PrismaClient({ datasourceUrl: settings.databaseUrl })
+  const db = options.db ?? createDatabaseClient(settings.databaseUrl)
   if (!options.db) app.addHook('onClose', () => db.$disconnect())
   await app.register(cookie)
   await app.register(cors, { origin: settings.origins, credentials: true,
@@ -40,7 +41,7 @@ export async function createApp(options: { db?: PrismaClient; logger?: boolean }
       return reply.code(400).send({ message: 'Dados inválidos', issues: error.issues.map(({ path, message }) => ({ path, message })) })
     }
     if (error instanceof ApiError) return reply.code(error.statusCode).send({ message: error.message })
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    if (isUniqueConstraintError(error)) {
       return reply.code(409).send({ message: 'Já existe um registro com essa chave' })
     }
     const status = typeof error === 'object' && error && 'statusCode' in error ? Number(error.statusCode) : 500

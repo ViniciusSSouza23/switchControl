@@ -33,6 +33,79 @@ O dashboard e a API usam as portas locais da tabela. O volume `flags-data` prese
 
 ## Validação
 
+### Neon PostgreSQL
+
+O `neon.ts` declara somente PostgreSQL. Após autenticar com `neon login`, execute
+`neon deploy` na raiz para obter `DATABASE_URL` e `DATABASE_URL_UNPOOLED` em
+`.env.local` (ou `.env`, se já existir). Esses arquivos são ignorados pelo Git.
+Variáveis já definidas no processo têm prioridade sobre os arquivos locais.
+
+```sh
+npm run db:setup
+npm run build
+npm run test:neon
+```
+
+O setup escolhe as migrations PostgreSQL quando `DATABASE_URL` começa com
+`postgresql://` ou `postgres://`, usa a conexão direta nas migrations e o pooling
+na API. O schema PostgreSQL e seu client são gerados a partir dos mesmos modelos
+do SQLite; as migrations PostgreSQL ficam em `apps/api/prisma/postgresql/migrations`.
+O build gera os dois clients sem acessar o banco.
+As transações de leitura e escrita têm limite padrão de 30 segundos, ajustável com
+`DATABASE_TRANSACTION_TIMEOUT_MS`, para comportar as operações com um banco remoto.
+
+`test:neon` inicia API e dashboard compilados, verifica a versão do PostgreSQL,
+faz login pelo proxy Nuxt, cria um projeto exclusivo, grava e avalia uma flag,
+reinicia a API e verifica a persistência. Ao terminar, arquiva o projeto de teste.
+O banco deve ter sido inicializado pelo setup. O teste usa `admin` e
+`DEMO_PASSWORD` (padrão `demo-flags`); `FEATURE_CONTROL_ADMIN_USER` permite trocar
+o login. Ele usa portas locais livres e encerra os servidores ao concluir.
+
+Para executar a aplicação normalmente depois do build, use `pnpm dev`, ou inicie
+a API com `pnpm --filter @feature-control/api start` e o dashboard com
+`node apps/dashboard/.output/server/index.mjs` em outro terminal.
+
+### Render
+
+O `render.yaml` cria somente a API e o dashboard como Web Services Node gratuitos,
+na região Oregon, próxima ao banco Neon em `aws-us-west-2`. Cada serviço compila
+apenas o aplicativo e suas dependências. A Central de Pedidos fica fora do deploy.
+
+1. Envie para o GitHub as alterações da integração Neon e o `render.yaml`.
+2. No Render, escolha **New → Blueprint**, conecte o repositório
+   `ViniciusSSouza23/switchControl`, selecione `main` e mantenha `render.yaml` como
+   caminho do Blueprint. Confirme o plano **Free** nos dois serviços.
+3. Preencha `DATABASE_URL` e `DATABASE_URL_UNPOOLED` com as conexões que estão em
+   `.env.local`. Informe em `DEMO_PASSWORD` a senha inicial já usada no Neon
+   (`demo-flags` no setup padrão). Essa variável não altera senhas de contas
+   existentes. O Render gera `SESSION_SECRET` e preserva o valor entre reinícios.
+4. Quando o dashboard receber sua URL HTTPS, abra **switch-control-api →
+   Environment** e adicione `CORS_ORIGINS` com essa URL, sem barra final. Salve com
+   redeploy. O Blueprint preserva essa variável nos próximos syncs. A referência
+   `NUXT_API_URL` do dashboard aponta automaticamente para a URL pública da API,
+   sem depender da rede privada do Render.
+5. Aguarde os dois serviços ficarem disponíveis. Confira `/ready` na URL da API,
+   abra `/login` na URL do dashboard e valide uma alteração de flag.
+
+Os comandos usados pelo Blueprint também podem ser configurados manualmente:
+
+| Serviço | Build Command | Start Command | Health Check |
+| --- | --- | --- | --- |
+| API | `corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:api` | `npm run start:api` | `/ready` |
+| Dashboard | `corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:dashboard` | `npm run start:dashboard` | `/login` |
+
+Mantenha a raiz do repositório como Root Directory e use Node 22. Na API,
+`API_HOST=0.0.0.0`, `API_PORT=10000`, `SECURE_COOKIE=true` e
+`DATABASE_TRANSACTION_TIMEOUT_MS=30000`. No dashboard, `NITRO_HOST=0.0.0.0` e
+`NITRO_PORT=10000`. Os demais valores e referências estão no `render.yaml`.
+
+A inicialização da API aplica as migrations e executa o seed idempotente antes de
+abrir a porta. Os dados ficam no Neon quando as instâncias gratuitas suspendem ou
+reiniciam. Abra a aplicação antes da demonstração para aguardar o início dos dois
+serviços após períodos sem acesso.
+
+### Testes locais
+
 ```sh
 pnpm db:setup
 pnpm build
