@@ -108,7 +108,7 @@ test('reflete a ativação e a desativação na API e mantém outros ambientes',
   expect(await Promise.all(otherEnvironments.map(evaluate))).toEqual(before)
 })
 
-test('permite ao desenvolvimento alterar apenas a ativação em ST', async ({ page }) => {
+test('permite ao desenvolvimento editar configurações em todos os ambientes', async ({ page }) => {
   await page.goto('/login')
   await page.getByLabel('Usuário').fill('dev')
   await page.getByLabel('Senha').fill('demo-flags')
@@ -131,9 +131,9 @@ test('permite ao desenvolvimento alterar apenas a ativação em ST', async ({ pa
   await tabs.getByRole('link', { name: 'Ambientes' }).click()
 
   const enabled = page.getByRole('checkbox', { name: 'Habilitada neste ambiente' })
-  const save = page.getByRole('button', { name: 'Salvar ativação' })
+  const save = page.getByRole('button', { name: 'Salvar configuração' })
   await expect(enabled).toBeChecked()
-  await expect(page.getByLabel('Valor ativo')).toHaveAttribute('readonly', '')
+  await expect(page.getByLabel('Valor ativo')).toBeEditable()
   await page.getByText('Habilitada neste ambiente', { exact: true }).click()
   await expect(enabled).not.toBeChecked()
   await save.click()
@@ -141,11 +141,11 @@ test('permite ao desenvolvimento alterar apenas a ativação em ST', async ({ pa
   await dialog.getByLabel('Motivo da alteração').fill('Desativar pagamento em desenvolvimento')
   await dialog.getByRole('button', { name: 'Confirmar', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(save).toBeDisabled()
+  await expect(save).toBeEnabled()
 
   await chooseOption(page, page.getByRole('combobox', { name: 'Ambiente', exact: true }), 'UAT3')
-  await expect(enabled).toBeDisabled()
-  await expect(save).toHaveCount(0)
+  await expect(enabled).toBeEnabled()
+  await expect(save).toBeVisible()
 
   await chooseOption(page, page.getByRole('combobox', { name: 'Ambiente', exact: true }), 'ST1')
   await expect(enabled).not.toBeChecked()

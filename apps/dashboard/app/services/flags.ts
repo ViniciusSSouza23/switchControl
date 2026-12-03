@@ -1,5 +1,5 @@
 import type { CurrentUser, FeatureFlag, FlagType, Json, Page, Project } from '@feature-control/shared-types'
-import { hasRole, matchesType, newConfiguration, permissions } from '@feature-control/shared-types'
+import { hasPermission, matchesType, newConfiguration } from '@feature-control/shared-types'
 import { api } from './api'
 
 export const categoryLabels = { release: 'Release', experiment: 'Experimento', operational: 'Operacional', 'kill-switch': 'Kill Switch', permission: 'Permissão' }
@@ -28,7 +28,7 @@ export function decodeFlag(form: { type: FlagType; defaultValue: string; tags: s
 }
 
 export function writableFlag(user: CurrentUser | null, project?: Project | null, flag?: FeatureFlag) {
-  return hasRole(user, permissions.configureFlag) && project?.status === 'active' && flag?.status !== 'archived'
+  return hasPermission(user, 'flags:update') && project?.status === 'active' && flag?.status !== 'archived'
 }
 
 export async function allFlags(project: string): Promise<FeatureFlag[]> {

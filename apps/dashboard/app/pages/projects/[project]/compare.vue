@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { hasRole, mayWriteEnvironment, permissions } from '@feature-control/shared-types'
+import { mayWriteEnvironment } from '@feature-control/shared-types'
 import type { FeatureFlag } from '@feature-control/shared-types'
 import { api } from '~/services/api'
 import { allFlags, configuration } from '~/services/flags'
@@ -11,7 +11,7 @@ const source = ref('ST1')
 const target = ref(store.environment)
 const change = useChange()
 const destinations = computed(() => {
-  if (!hasRole(store.user, permissions.configureFlag)) return []
+  if (!store.hasPermission('flags:update')) return []
   return project.value?.environments.filter((item) => mayWriteEnvironment(store.user, item)) ?? []
 })
 const differs = (flag: FeatureFlag, code: string) => JSON.stringify(configuration(flag, code)) !== JSON.stringify(configuration(flag, source.value))

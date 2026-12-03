@@ -18,7 +18,7 @@ export async function createApp(options: { db?: PrismaClient; logger?: boolean }
   await app.register(cookie)
   await app.register(cors, { origin: settings.origins, credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] })
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' })
+  await app.register(rateLimit, { max: settings.rateLimitMax, timeWindow: '1 minute' })
   await app.register(swagger, { openapi: {
     openapi: '3.1.0',
     info: { title: 'Switch Control', version: '1.0.0' },

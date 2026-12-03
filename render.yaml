@@ -6,7 +6,7 @@ services:
     region: oregon
     repo: https://github.com/ViniciusSSouza23/switchControl
     branch: main
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:api
     startCommand: npm run start:api
     healthCheckPath: /ready
@@ -39,7 +39,7 @@ services:
     region: oregon
     repo: https://github.com/ViniciusSSouza23/switchControl
     branch: main
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:dashboard
     startCommand: npm run start:dashboard
     healthCheckPath: /login
@@ -61,7 +61,7 @@ services:
     runtime: static
     repo: https://github.com/ViniciusSSouza23/switchControl
     branch: main
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     buildCommand: corepack enable && pnpm install --frozen-lockfile --prod=false && npm run build:central-de-pedidos
     staticPublishPath: apps/central-de-pedidos/dist
     envVars:

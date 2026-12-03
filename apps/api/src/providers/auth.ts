@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { PrismaClient, User } from '@prisma/client'
-import { roles, mayWriteEnvironment } from '@feature-control/shared-types'
-import type { Environment, Role, UserAccount } from '@feature-control/shared-types'
+import { roles, mayAccessEnvironment, hasPermission, permissionsForRole } from '@feature-control/shared-types'
+import type { Environment, Permission, UserAccount } from '@feature-control/shared-types'
 import { ApiError } from '../domain/errors'
 
 export const sessionAge = 8 * 60 * 60
@@ -27,7 +27,7 @@ export function toAccount(user: Pick<User, 'id' | 'username' | 'name' | 'roleId'
   const role = roles.find((item) => item === user.roleId)
   if (!role) throw new ApiError(403, 'Perfil inválido')
   const codes = Array.isArray(user.environmentCodes) ? user.environmentCodes.filter((code) => typeof code === 'string') : null
-  return { id: user.id, username: user.username, name: user.name, role, environmentCodes: codes }
+  return { id: user.id, username: user.username, name: user.name, role, permissions: permissionsForRole(role), environmentCodes: codes }
 }
 
 export interface IdentityProvider {
@@ -72,25 +72,31 @@ export function createLocalIdentity(db: PrismaClient, secret = process.env.SESSI
       return toAccount(user)
     },
     async changePassword(userId, currentPassword, newPassword) {
-      const user = await db.user.findUnique({ where: { id: userId }, select: { passwordHash: true, sessionVersion: true } })
+      const user = await db.user.findUnique({ where: { id: userId } })
       if (!user || !verifyPassword(currentPassword, user.passwordHash)) throw new ApiError(400, 'Senha atual incorreta')
 
-      const result = await db.user.updateMany({
-        where: { id: userId, passwordHash: user.passwordHash, sessionVersion: user.sessionVersion },
-        data: { passwordHash: hashPassword(newPassword), sessionVersion: { increment: 1 } },
+      await db.$transaction(async (tx) => {
+        const result = await tx.user.updateMany({
+          where: { id: userId, passwordHash: user.passwordHash, sessionVersion: user.sessionVersion },
+          data: { passwordHash: hashPassword(newPassword), sessionVersion: { increment: 1 } },
+        })
+        if (result.count === 0) throw new ApiError(409, 'A senha já foi alterada. Entre novamente para continuar.')
+        await tx.auditLog.create({ data: {
+          userId, actor: user.username, actorRole: toAccount(user).role, resourceType: 'user', resourceId: userId,
+          operation: 'user.password-changed', reason: 'Alteração da própria senha', before: {}, after: {},
+        } })
       })
-      if (result.count === 0) throw new ApiError(409, 'A senha já foi alterada. Entre novamente para continuar.')
       return issueToken(userId, user.sessionVersion + 1)
     },
   }
 }
 
-export function requireRole(actor: Actor, allowed: readonly Role[]): void {
-  if (!allowed.includes(actor.role)) throw new ApiError(403, 'Perfil sem permissão para esta operação')
+export function requirePermission(actor: Actor, permission: Permission): void {
+  if (!hasPermission(actor, permission)) throw new ApiError(403, 'Perfil sem permissão para esta operação')
 }
 
 export function requireEnvironment(actor: Actor, environment: Environment): void {
-  if (!mayWriteEnvironment(actor, environment)) throw new ApiError(403, 'Perfil sem permissão neste ambiente')
+  if (!mayAccessEnvironment(actor, environment)) throw new ApiError(403, 'Perfil sem permissão neste ambiente')
 }
 
 export function confirmProduction(environment: Environment, confirmed?: boolean): void {

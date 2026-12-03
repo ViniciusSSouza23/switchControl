@@ -7,7 +7,15 @@ for (const name of ['.env.local', '.env']) {
   if (existsSync(candidate)) dotenv.config({ path: candidate, quiet: true })
 }
 
+function rateLimit(name: string, fallback: number) {
+  const value = Number(process.env[name] || fallback)
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(name + ' deve ser um inteiro positivo')
+  return value
+}
+
 export const settings = {
+  rateLimitMax: rateLimit('API_RATE_LIMIT_MAX', 300),
+  loginRateLimitMax: rateLimit('API_LOGIN_RATE_LIMIT_MAX', 15),
   databaseUrl: process.env.DATABASE_URL || 'file:./dev.db',
   transactionTimeoutMs: Number(process.env.DATABASE_TRANSACTION_TIMEOUT_MS || 30000),
   port: Number(process.env.API_PORT || 4100),

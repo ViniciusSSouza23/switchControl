@@ -17,7 +17,7 @@ export function evaluate(
       include: { environment: { include: { project: true } } },
     })
     const row = key?.environment.project
-    if (!row || row.slug !== project || key.environmentCode !== environment || row.status !== 'active') {
+    if (!row || row.slug !== project || key.environmentCode !== environment || row.status !== 'active' || key.environment.archived) {
       throw new ApiError(403, 'Client key fora do escopo solicitado')
     }
     const rows = await tx.featureFlag.findMany({

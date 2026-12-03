@@ -31,6 +31,9 @@ model Environment {
 model ProjectEnvironment {
   projectId       String
   environmentCode String
+  name            String?
+  kind            String?
+  archived        Boolean                    @default(false)
   project         Project                    @relation(fields: [projectId], references: [id])
   environment     Environment                @relation(fields: [environmentCode], references: [code])
   configurations  FeatureFlagConfiguration[]
@@ -115,6 +118,9 @@ model AuditLog {
   id              String              @id @default(cuid())
   userId          String?
   actor           String
+  actorRole       String?
+  resourceType    String?
+  resourceId      String?
   projectId       String?
   flagId          String?
   environmentCode String?

@@ -23,6 +23,8 @@ O seed cria os projetos de demonstração quando o catálogo está vazio e prese
 
 Contas de demonstração: `admin`, `lead`, `dev`, `qa` e `viewer`. A senha inicial é `demo-flags` para todas. O seed cria seis projetos fictícios e os ambientes ST1–ST3, UAT1–UAT4 e PROD.
 
+Os perfis são `ADMIN`, `TECH_LEAD`, `DEVELOPER`, `QA` e `VIEWER`. Developer e Tech Lead gerenciam projetos, ambientes e flags; Tech Lead também consulta auditoria. QA altera somente a ativação; Viewer consulta. Admin gerencia todos os recursos e as contas. Veja a [matriz completa e os contratos RBAC](docs/architecture.md#autorização-rbac). A migração preserva contas e escopos e exige novo login. Contas de demonstração são criadas apenas quando o catálogo de usuários está vazio.
+
 ## Docker Compose
 
 ```sh
@@ -109,6 +111,33 @@ A inicialização da API aplica as migrations e executa o seed idempotente antes
 abrir a porta. Os dados ficam no Neon quando as instâncias gratuitas suspendem ou
 reiniciam. Abra a aplicação antes da demonstração para aguardar o início dos dois
 serviços após períodos sem acesso.
+
+### GitHub Actions e deploy automático
+
+O workflow [CI](.github/workflows/ci.yml) executa em pushes na `main`, pull requests
+para `main` e manualmente pela aba **Actions**. Ele instala Node 22 e pnpm 10.11.0,
+aplica as migrations em SQLite isolado, compila todos os aplicativos e SDKs,
+verifica lint e tipos e executa os testes unitários, de integração e de navegador.
+O relatório e os traces do Playwright ficam disponíveis como artefatos por sete dias.
+
+O `render.yaml` usa `autoDeployTrigger: checksPass` na API, no dashboard e na Central
+de Pedidos. Assim, um push na `main` dispara o CI; o Render inicia os deploys quando
+as checagens desse commit passam. O workflow usa somente permissão de leitura e
+não precisa de secrets do Render ou do banco de produção. As variáveis de produção
+continuam nos serviços do Render, e a API aplica as migrations PostgreSQL ao iniciar.
+Um pull request executa as validações; o deploy ocorre depois do merge na `main`.
+
+Para ativar essa configuração em uma instalação existente, sincronize o Blueprint
+após enviar estes arquivos ao GitHub. Se os serviços foram criados individualmente,
+configure **Settings → Auto-Deploy → After CI Checks Pass** nos três serviços e
+confirme que estão conectados ao repositório GitHub e à branch `main`. Um serviço
+criado apenas a partir da URL pública do repositório precisa dessa conexão com o
+provedor Git para receber deploys automáticos. As próximas alterações na `main`
+seguem esse fluxo sem disparo manual.
+
+O resultado do CI confirma as validações; acompanhe a conclusão de cada deploy
+na aba **Events** do serviço no Render. Não há execução contra o Neon de produção
+no GitHub Actions.
 
 ### Testes locais
 

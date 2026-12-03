@@ -33,7 +33,7 @@ function save() {
     }
     const action = toggleOnly ? (form.enabled ? 'Ativar flag' : 'Desativar flag') : 'Salvar configuração'
     change.request(action + ' em ' + environment.code, environment.kind === 'production', async (body) => {
-      await api('/flags/' + flag.id + '/environments/' + environment.code, { method: 'PATCH', body: { ...values, ...body } })
+      await api('/flags/' + flag.id + '/environments/' + environment.code + (toggleOnly ? '/status' : ''), { method: 'PATCH', body: { ...values, ...body } })
       emit('saved')
     })
   } catch (cause) { message.value = cause instanceof Error ? cause.message : 'Valor inválido.' }
@@ -58,7 +58,7 @@ function kill() {
           <label>Atributo<input v-model="rule.attribute" required pattern="[a-zA-Z][a-zA-Z0-9_\-]{0,63}" placeholder="segment"></label>
           <label>Operador<select v-model="rule.operator"><option v-for="operator in operators" :key="operator">{{ operator }}</option></select></label>
           <label>Valor JSON<input v-model="rule.value" required placeholder='"postpaid"'></label>
-          <ElButton @click="rules.splice(index, 1)">Remover</ElButton>
+          <ElButton v-if="writable" @click="rules.splice(index, 1)">Remover</ElButton>
         </div>
         <div v-if="writable"><ElButton :disabled="rules.length >= 30" @click="rules.push({ attribute: '', operator: 'equals', value: '' })">Adicionar regra</ElButton></div>
       </template>

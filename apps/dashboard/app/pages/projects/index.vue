@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { hasRole, permissions } from '@feature-control/shared-types'
 import type { Page, Project } from '@feature-control/shared-types'
 import { api } from '~/services/api'
 const store = usePlatform()
@@ -29,11 +28,11 @@ function create() {
       <h1>Projetos</h1>
       <p>Cada aplicação, com suas flags e ambientes em um só lugar.</p>
     </div>
-    <ElButton v-if="hasRole(store.user, permissions.createProject)" type="primary" @click="show = !show"
+    <ElButton v-if="store.hasPermission('projects:create')" type="primary" @click="show = !show"
       ><Icon name="lucide:plus" /> Novo projeto</ElButton
     >
   </header>
-  <form v-if="show" class="panel fields inline-form" @submit.prevent="create">
+  <form v-if="show && store.hasPermission('projects:create')" class="panel fields inline-form" @submit.prevent="create">
     <header>
       <h2>Novo projeto</h2>
       <p>Dê um nome à aplicação que você quer gerenciar.</p>

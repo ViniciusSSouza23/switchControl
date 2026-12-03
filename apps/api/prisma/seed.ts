@@ -11,8 +11,8 @@ const projects = [
   ['aquisicao', 'Aquisição'], ['trifurcacao', 'Trifurcação'], ['tim-negocia', 'TIM Negocia'],
 ]
 const users = [
-  ['admin', 'Administrador', 'administrator'], ['lead', 'Liderança técnica', 'tech-lead'],
-  ['dev', 'Desenvolvimento', 'developer'], ['qa', 'Qualidade', 'qa'], ['viewer', 'Consulta', 'viewer'],
+  ['admin', 'Administrador', 'ADMIN'], ['lead', 'Liderança técnica', 'TECH_LEAD'],
+  ['dev', 'Desenvolvimento', 'DEVELOPER'], ['qa', 'Qualidade', 'QA'], ['viewer', 'Consulta', 'VIEWER'],
 ]
 type SeedFlag = Pick<FeatureFlag, 'key' | 'name' | 'type' | 'category' | 'defaultValue'> &
   { configurations?: Record<string, Partial<Configuration>> }
@@ -43,8 +43,12 @@ const flags: SeedFlag[] = [
 try {
   await db.$transaction(async (tx) => {
     for (const id of roles) await tx.role.upsert({ where: { id }, create: { id }, update: {} })
-    for (const [username, name, roleId] of users) {
-      await tx.user.upsert({ where: { username }, create: { username, name, roleId, passwordHash: hashPassword(process.env.DEMO_PASSWORD || 'demo-flags') }, update: {} })
+    // Demo identities belong only to a new installation. Never add an administrator
+    // to an existing user catalog as a side effect of setup or migration.
+    if (await tx.user.count() === 0) {
+      for (const [username, name, roleId] of users) {
+        await tx.user.create({ data: { username, name, roleId, passwordHash: hashPassword(process.env.DEMO_PASSWORD || 'demo-flags') } })
+      }
     }
     for (const environment of defaultEnvironments) {
       await tx.environment.upsert({ where: { code: environment.code }, create: environment, update: {} })

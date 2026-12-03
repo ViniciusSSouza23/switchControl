@@ -29,9 +29,9 @@ function update(archive = false) {
 <template>
   <LoadState :pending="status === 'pending'" :error="error" @retry="refresh()">
     <template v-if="project">
-      <header class="page-heading"><div><h1>{{ project.name }}</h1><p>{{ project.description }}</p></div><div v-if="store.user?.role === 'administrator' && project.status === 'active'" class="actions"><ElButton @click="edit">Editar projeto</ElButton><ElButton type="danger" plain @click="update(true)">Arquivar projeto</ElButton></div></header>
+      <header class="page-heading"><div><h1>{{ project.name }}</h1><p>{{ project.description }}</p></div><div v-if="store.hasAnyPermission(['projects:update', 'projects:delete']) && project.status === 'active'" class="actions"><ElButton v-if="store.hasPermission('projects:update')" @click="edit">Editar projeto</ElButton><ElButton v-if="store.hasPermission('projects:delete')" type="danger" plain @click="update(true)">Arquivar projeto</ElButton></div></header>
       <ProjectTabs :project="slug" />
-      <form v-if="editing" class="panel fields" style="margin-bottom:15px" @submit.prevent="update()">
+      <form v-if="editing && store.hasPermission('projects:update')" class="panel fields" style="margin-bottom:15px" @submit.prevent="update()">
         <div class="split"><label>Nome<input v-model="form.name" required minlength="2" maxlength="100"></label><label>Slug<input v-model="form.slug" required maxlength="64" pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"></label></div>
         <label>Descrição<textarea v-model="form.description" maxlength="500" /></label><div class="actions"><ElButton type="primary" native-type="submit">Continuar</ElButton><ElButton @click="editing = false">Cancelar</ElButton></div>
       </form>

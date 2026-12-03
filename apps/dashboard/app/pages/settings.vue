@@ -12,7 +12,7 @@ type Event = { id: string; provider: Provider; event: string; version: string | 
 type History = { total: number; limit: number; items: Event[] }
 const page = ref(1)
 const form = reactive({ provider: 'github' as Provider, event: 'pr-opened', environment: 'UAT3', version: 'v1.0.0-demo', code: "useFeatureFlag('bemobi-payment', false)" })
-const canSimulate = computed(() => store.selected?.status === 'active' && ['administrator','tech-lead'].includes(store.user?.role ?? ''))
+const canSimulate = computed(() => store.selected?.status === 'active' && store.hasPermission('integrations:manage'))
 const request = useAsyncData(() => 'integration-events:' + store.project, () =>
   store.project ? api<History>('/projects/' + store.project + '/integrations', { query: { page: page.value } }) : Promise.resolve({ items: [], total: 0, limit: 25 }), { watch: [page] })
 watch(() => form.provider, (provider) => { form.event = Object.keys(labels[provider])[0] ?? '' })

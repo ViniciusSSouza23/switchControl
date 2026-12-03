@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultEnvironments, mayWriteEnvironment, newConfiguration } from '@feature-control/shared-types'
+import { defaultEnvironments, mayWriteEnvironment, newConfiguration, permissionsForRole } from '@feature-control/shared-types'
 import type { CurrentUser } from '@feature-control/shared-types'
 import { evaluateFlag, matchesRule, rolloutBucket } from '../src/domain/evaluation'
 
@@ -31,7 +31,7 @@ describe('avaliação', () => {
 })
 
 it('limita perfis e escopos administrativos', () => {
-  const developer: CurrentUser = { username: 'dev', name: 'Dev', role: 'developer', environmentCodes: ['ST1'] }
+  const developer: CurrentUser = { username: 'dev', name: 'Dev', role: 'DEVELOPER', permissions: permissionsForRole('DEVELOPER'), environmentCodes: ['ST1'] }
   expect(mayWriteEnvironment(developer, defaultEnvironments[0])).toBe(true)
   expect(mayWriteEnvironment(developer, defaultEnvironments[1])).toBe(false)
   expect(mayWriteEnvironment(developer, defaultEnvironments.at(-1)!)).toBe(false)

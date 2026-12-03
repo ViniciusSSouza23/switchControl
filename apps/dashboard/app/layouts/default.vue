@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { canOpenPage, roleLabels } from '~/services/access'
+import { canOpenPage, homePath, roleLabels } from '~/services/access'
 import { api, errorMessage } from '~/services/api'
 
 const store = usePlatform()
@@ -61,6 +61,22 @@ async function logout() {
   }
 }
 onMounted(() => {
+  const refreshSession = async () => {
+    await store.session()
+    if (!store.user) {
+      clearNuxtData()
+      await navigateTo('/login')
+    } else if (!canOpenPage(store.user, route.path)) {
+      clearNuxtData()
+      await navigateTo(homePath(store.user))
+    }
+  }
+  const timer = setInterval(() => void refreshSession(), 30_000)
+  window.addEventListener('focus', refreshSession)
+  onBeforeUnmount(() => {
+    clearInterval(timer)
+    window.removeEventListener('focus', refreshSession)
+  })
   void store.loadProjects().catch((error) => store.notify(errorMessage(error), true))
   const desktop = window.matchMedia('(min-width: 1100px)')
   const handleResize = () => {

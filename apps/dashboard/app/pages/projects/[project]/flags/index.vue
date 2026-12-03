@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { flagCategories, hasRole, mayWriteEnvironment, permissions } from '@feature-control/shared-types'
+import { flagCategories, mayWriteEnvironment } from '@feature-control/shared-types'
 import type { FeatureFlag, Page } from '@feature-control/shared-types'
 import { api } from '~/services/api'
 import { categoryLabels, configuration } from '~/services/flags'
@@ -42,7 +42,7 @@ const canEditEnvironment = computed(() =>
     project.value?.status === 'active',
   ),
 )
-const canViewHistory = computed(() => hasRole(store.user, permissions.configureFlag))
+const canViewHistory = computed(() => store.hasPermission('audit:read'))
 const query = computed(() => ({
   ...filter,
   page: page.value,
@@ -89,7 +89,7 @@ function toggle(flag: FeatureFlag) {
     (enabled ? 'Ativar ' : 'Desativar ') + flag.key + ' em ' + selected.code,
     selected.kind === 'production',
     async (body) => {
-      await api('/flags/' + flag.id + '/environments/' + selected.code, {
+      await api('/flags/' + flag.id + '/environments/' + selected.code + '/status', {
         method: 'PATCH',
         body: { ...body, enabled },
       })
@@ -111,14 +111,14 @@ function expired(flag: FeatureFlag) {
       <p>Controle o que está disponível em cada ambiente.</p>
     </div>
     <ElButton
-      v-if="project?.status === 'active' && hasRole(store.user, permissions.createFlag)"
+      v-if="project?.status === 'active' && store.hasPermission('flags:create')"
       type="primary"
       @click="show = !show"
       ><Icon name="lucide:plus" /> Nova flag</ElButton
     >
   </header>
   <ProjectTabs :project="slug" />
-  <FlagForm v-if="show" class="inline-form" @submit="create" @cancel="show = false" />
+  <FlagForm v-if="show && store.hasPermission('flags:create')" class="inline-form" @submit="create" @cancel="show = false" />
 
   <section
     v-if="project?.environments.length"

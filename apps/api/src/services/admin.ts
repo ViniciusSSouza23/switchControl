@@ -1,10 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import type { z } from 'zod'
-import { defaultEnvironments, matchesType, newConfiguration, permissions } from '@feature-control/shared-types'
-import type { Configuration, Environment, FeatureFlag, Project, Role } from '@feature-control/shared-types'
+import { defaultEnvironments, matchesType, newConfiguration, permissionsForRole, roles } from '@feature-control/shared-types'
+import type { Configuration, Environment, FeatureFlag, Permission, Project, Role } from '@feature-control/shared-types'
 import { ApiError } from '../domain/errors'
+import { auditSnapshot } from '../domain/audit'
 import { settings } from '../config'
-import { confirmProduction, hashPassword, requireEnvironment, requireRole, toAccount } from '../providers/auth'
+import { confirmProduction, hashPassword, requireEnvironment, requirePermission, toAccount } from '../providers/auth'
 import type { Actor } from '../providers/auth'
 import {
   asJson, dbJson, flagInclude, linkEnvironment, requireFlag, requireProject,
@@ -17,24 +18,23 @@ import { azureMock, githubMock } from '../adapters/integrations'
 import type { IntegrationInput } from '../adapters/integrations'
 
 type Change = z.output<typeof mutation>
-type Audit = { flagId?: string; code?: string; operation: string; before: unknown; after: unknown }
+type Audit = { flagId?: string; code?: string; resourceType?: string; resourceId?: string; operation: string; before: unknown; after: unknown }
 const accountFields = { id: true, username: true, name: true, roleId: true, environmentCodes: true } as const
 
 export function createAdminService(db: PrismaClient) {
   let previous: Promise<unknown> = Promise.resolve()
-  function write<T>(run: (tx: Transaction) => Promise<T>): Promise<T> {
-    const result = previous.then(() => db.$transaction(run, { timeout: settings.transactionTimeoutMs }))
+  function write<T>(actor: Actor, permission: Permission, run: (tx: Transaction) => Promise<T>): Promise<T> {
+    requirePermission(actor, permission)
+    const result = previous.then(() => db.$transaction(async (tx) => {
+      const current = await tx.user.findUnique({ where: { id: actor.id }, select: accountFields })
+      if (!current) throw new ApiError(401, 'Sessão inválida')
+      const account = toAccount(current)
+      requirePermission(account, permission)
+      Object.assign(actor, account)
+      return run(tx)
+    }, { timeout: settings.transactionTimeoutMs }))
     previous = result.catch(() => undefined)
     return result
-  }
-
-  function writeUsers<T>(actor: Actor, run: (tx: Transaction) => Promise<T>): Promise<T> {
-    requireRole(actor, permissions.manageUsers)
-    return write(async (tx) => {
-      const current = await tx.user.findUnique({ where: { id: actor.id }, select: { roleId: true } })
-      if (current?.roleId !== 'administrator') throw new ApiError(403, 'Perfil sem permissão para esta operação')
-      return run(tx)
-    })
   }
 
   async function record(
@@ -44,9 +44,11 @@ export function createAdminService(db: PrismaClient) {
       where: { id: projectId }, data: { revision: { increment: 1 } }, select: { revision: true },
     })).revision
     await tx.auditLog.create({ data: {
-      projectId, userId: actor.id, actor: actor.username, flagId: entry.flagId,
-      environmentCode: entry.code, operation: entry.operation, before: dbJson(asJson(entry.before)),
-      after: dbJson(asJson(entry.after)), reason: change.reason, revision: next,
+      projectId, userId: actor.id, actor: actor.username, actorRole: actor.role, flagId: entry.flagId,
+      resourceType: entry.resourceType ?? (entry.flagId ? 'flag' : entry.code ? 'environment' : 'project'),
+      resourceId: entry.resourceId ?? entry.flagId ?? entry.code ?? projectId,
+      environmentCode: entry.code, operation: entry.operation, before: dbJson(auditSnapshot(entry.before)),
+      after: dbJson(auditSnapshot(entry.after)), reason: change.reason, revision: next,
     } })
     return next
   }
@@ -81,8 +83,9 @@ export function createAdminService(db: PrismaClient) {
   async function modifyConfiguration(
     actor: Actor, flagId: string, code: string, change: Change,
     operation: string, make: (tx: Transaction, flag: FeatureFlag, before: Configuration) => Configuration | Promise<Configuration>,
+    permission: 'flags:update' | 'flags:toggle' = 'flags:update',
   ) {
-    return write(async (tx) => {
+    return write(actor, permission, async (tx) => {
       const flag = await requireFlag(tx, flagId, true)
       const project = await requireProject(tx, flag.projectId, true)
       const environment = requireProjectEnvironment(project, code)
@@ -111,7 +114,7 @@ export function createAdminService(db: PrismaClient) {
 
   return {
     async users(actor: Actor, page: number, limit: number) {
-      requireRole(actor, permissions.manageUsers)
+      requirePermission(actor, 'users:manage')
       const [total, rows] = await db.$transaction([
         db.user.count(),
         db.user.findMany({ select: accountFields, orderBy: { username: 'asc' }, skip: (page - 1) * limit, take: limit }),
@@ -119,7 +122,9 @@ export function createAdminService(db: PrismaClient) {
       return { items: rows.map(toAccount), total, page, limit }
     },
     createUser(actor: Actor, { username, name, password, role, reason }: z.output<typeof createUser>) {
-      return writeUsers(actor, async (tx) => {
+      requirePermission(actor, 'roles:manage')
+      return write(actor, 'users:manage', async (tx) => {
+        requirePermission(actor, 'roles:manage')
         const existing = await tx.user.findUnique({ where: { username }, select: { id: true } })
         if (existing) throw new ApiError(409, 'Já existe uma conta com esse login')
 
@@ -128,24 +133,26 @@ export function createAdminService(db: PrismaClient) {
           select: accountFields,
         })
         await tx.auditLog.create({ data: {
-          userId: actor.id, actor: actor.username, operation: 'user.created', reason,
+          userId: actor.id, actor: actor.username, actorRole: actor.role, resourceType: 'user', resourceId: saved.id, operation: 'user.created', reason,
           before: dbJson(null), after: { username, name, role },
         } })
         return toAccount(saved)
       })
     },
     changeUserRole(actor: Actor, id: string, role: Role, reason: string) {
-      return writeUsers(actor, async (tx) => {
+      return write(actor, 'roles:manage', async (tx) => {
         const target = await tx.user.findUnique({ where: { id }, select: accountFields })
         if (!target) throw new ApiError(404, 'Usuário não encontrado')
         if (target.roleId === role) return toAccount(target)
-        if (id === actor.id && await tx.user.count({ where: { roleId: 'administrator' } }) === 1) {
+        const administrativeRoles = roles.filter((id) => permissionsForRole(id).includes('roles:manage'))
+        if (permissionsForRole(target.roleId).includes('roles:manage') && !permissionsForRole(role).includes('roles:manage') &&
+          await tx.user.count({ where: { roleId: { in: administrativeRoles } } }) === 1) {
           throw new ApiError(409, 'A plataforma precisa manter pelo menos um administrador')
         }
 
-        const saved = await tx.user.update({ where: { id }, data: { roleId: role }, select: accountFields })
+        const saved = await tx.user.update({ where: { id }, data: { roleId: role, sessionVersion: { increment: 1 } }, select: accountFields })
         await tx.auditLog.create({ data: {
-          userId: actor.id, actor: actor.username, operation: 'user.role-changed', reason,
+          userId: actor.id, actor: actor.username, actorRole: actor.role, resourceType: 'user', resourceId: id, operation: 'user.role-changed', reason,
           before: { username: target.username, role: target.roleId },
           after: { username: target.username, role },
         } })
@@ -153,8 +160,8 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     createProject(actor: Actor, data: z.output<typeof projectInput>, change: Change) {
-      requireRole(actor, permissions.createProject)
-      return write(async (tx) => {
+      return write(actor, 'projects:create', async (tx) => {
+        for (const environment of defaultEnvironments) requireEnvironment(actor, environment)
         const row = await tx.project.create({ data })
         for (const environment of defaultEnvironments) {
           await tx.environment.upsert({ where: { code: environment.code }, create: environment, update: {} })
@@ -165,8 +172,7 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     updateProject(actor: Actor, id: string, data: Partial<z.output<typeof projectInput>>, change: Change, archive = false) {
-      requireRole(actor, ['administrator'])
-      return write(async (tx) => {
+      return write(actor, archive ? 'projects:delete' : 'projects:update', async (tx) => {
         const before = await requireProject(tx, id, true)
         if (archive || (data.slug && data.slug !== before.slug)) approveProjectScope(actor, before, change)
         await tx.project.update({ where: { id: before.id }, data: { ...data, ...(archive ? { status: 'archived' } : {}) } })
@@ -175,10 +181,9 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     addEnvironment(actor: Actor, id: string, data: z.output<typeof environmentInput>, change: Change) {
-      requireRole(actor, permissions.createEnvironment)
-      requireEnvironment(actor, data)
-      confirmProduction(data, change.confirmProduction)
-      return write(async (tx) => {
+      return write(actor, 'environments:create', async (tx) => {
+        requireEnvironment(actor, data)
+        confirmProduction(data, change.confirmProduction)
         const project = await requireProject(tx, id, true)
         const existing = await tx.environment.findUnique({ where: { code: data.code } })
         if (existing && (existing.kind !== data.kind || existing.name !== data.name)) {
@@ -192,6 +197,24 @@ export function createAdminService(db: PrismaClient) {
           await tx.flagRevision.create({ data: { flagId: flag.id, projectId: project.id, environmentCode: data.code, revision,
             snapshot: dbJson(newConfiguration(asJson(flag.defaultValue))) } })
         }
+        return requireProject(tx, project.id)
+      })
+    },
+    updateEnvironment(actor: Actor, identifier: string, code: string, data: Partial<Pick<Environment, 'name' | 'kind'>>, change: Change, archive = false) {
+      return write(actor, archive ? 'environments:delete' : 'environments:update', async (tx) => {
+        const project = await requireProject(tx, identifier, true)
+        const before = requireProjectEnvironment(project, code)
+        requireEnvironment(actor, before)
+        confirmProduction(before, change.confirmProduction)
+        const after = { ...before, ...data }
+        confirmProduction(after, change.confirmProduction)
+        await tx.projectEnvironment.update({
+          where: { projectId_environmentCode: { projectId: project.id, environmentCode: code } },
+          data: { ...data, ...(archive ? { archived: true } : {}) },
+        })
+        await record(tx, actor, project.id, change, {
+          code, operation: archive ? 'environment.archived' : 'environment.updated', before, after: archive ? null : after,
+        })
         return requireProject(tx, project.id)
       })
     },
@@ -218,8 +241,7 @@ export function createAdminService(db: PrismaClient) {
       return { items: rows.map(toFlag), total, page: query.page, limit: query.limit }
     },
     createFlag(actor: Actor, identifier: string, data: z.output<typeof flagInput>, change: Change) {
-      requireRole(actor, permissions.createFlag)
-      return write(async (tx) => {
+      return write(actor, 'flags:create', async (tx) => {
         const project = await requireProject(tx, identifier, true)
         const row = await tx.featureFlag.create({ data: {
           ...data, defaultValue: dbJson(data.defaultValue), projectId: project.id,
@@ -235,8 +257,7 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     updateFlag(actor: Actor, id: string, data: Partial<Omit<z.output<typeof flagInput>, 'key' | 'type'>>, change: Change, archive = false) {
-      requireRole(actor, permissions.configureFlag)
-      return write(async (tx) => {
+      return write(actor, archive ? 'flags:delete' : 'flags:update', async (tx) => {
         const before = await requireFlag(tx, id, true)
         const project = await requireProject(tx, before.projectId, true)
         if (archive || data.defaultValue !== undefined) approveProjectScope(actor, project, change)
@@ -253,20 +274,23 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     updateConfiguration(actor: Actor, id: string, code: string, patch: Partial<Omit<Configuration, 'killSwitch'>>, change: Change) {
-      if (patch.enabled === undefined || Object.keys(patch).length !== 1) requireRole(actor, permissions.configureFlag)
       return modifyConfiguration(actor, id, code, change, 'configuration.updated', (_tx, _flag, before) => ({ ...before, ...patch }))
     },
+    toggle(actor: Actor, id: string, code: string, enabled: boolean, change: Change) {
+      return modifyConfiguration(actor, id, code, change, enabled ? 'flag.enabled' : 'flag.disabled',
+        (_tx, _flag, before) => ({ ...before, enabled }), 'flags:toggle')
+    },
     killSwitch(actor: Actor, id: string, code: string, active: boolean, change: Change) {
-      requireRole(actor, permissions.configureFlag)
+      requirePermission(actor, 'flags:update')
       return modifyConfiguration(actor, id, code, change, active ? 'kill-switch.enabled' : 'kill-switch.disabled',
         (_tx, _flag, before) => ({ ...before, killSwitch: active }))
     },
     async preview(actor: Actor, id: string, code: string, revision: number) {
-      requireRole(actor, permissions.configureFlag)
+      requirePermission(actor, 'flags:update')
       return db.$transaction(async (tx) => rollbackPreview(tx, actor, await requireFlag(tx, id), code, revision))
     },
     rollback(actor: Actor, id: string, code: string, revision: number, expectedRevision: number, change: Change) {
-      requireRole(actor, permissions.configureFlag)
+      requirePermission(actor, 'flags:update')
       return modifyConfiguration(actor, id, code, change, 'configuration.rollback', async (tx, flag) => {
         const preview = await rollbackPreview(tx, actor, flag, code, revision)
         if (preview.revision !== expectedRevision) throw new ApiError(409, 'A configuração mudou. Gere uma nova prévia.')
@@ -274,9 +298,9 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     copy(actor: Actor, identifier: string, source: string, target: string, flagIds: string[] | undefined, change: Change) {
-      requireRole(actor, permissions.configureFlag)
+      requirePermission(actor, 'flags:update')
       if (source === target) throw new ApiError(400, 'Selecione ambientes diferentes')
-      return write(async (tx) => {
+      return write(actor, 'flags:update', async (tx) => {
         const project = await requireProject(tx, identifier, true)
         const from = requireProjectEnvironment(project, source)
         const to = requireProjectEnvironment(project, target)
@@ -296,9 +320,9 @@ export function createAdminService(db: PrismaClient) {
       })
     },
     integration(actor: Actor, identifier: string, input: IntegrationInput, change: Change) {
-      requireRole(actor, ['administrator', 'tech-lead'])
+      requirePermission(actor, 'integrations:manage')
       const event = input.provider === 'github' ? githubMock.normalize(input) : azureMock.normalize(input)
-      return write(async (tx) => {
+      return write(actor, 'integrations:manage', async (tx) => {
         const project = await requireProject(tx, identifier, true)
         if (event.environmentCode) {
           const environment = requireProjectEnvironment(project, event.environmentCode)
@@ -306,7 +330,7 @@ export function createAdminService(db: PrismaClient) {
           confirmProduction(environment, change.confirmProduction)
         }
         const row = await tx.integrationEvent.create({ data: { ...event, projectId: project.id } })
-        await record(tx, actor, project.id, change, { code: event.environmentCode, operation: 'integration.' + event.event, before: null, after: row })
+        await record(tx, actor, project.id, change, { code: event.environmentCode, resourceType: 'integration', resourceId: row.id, operation: 'integration.' + event.event, before: null, after: row })
         return row
       })
     },

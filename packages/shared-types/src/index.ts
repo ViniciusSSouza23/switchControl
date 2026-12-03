@@ -5,7 +5,7 @@ export const flagTypes = ['boolean', 'string', 'number', 'json'] as const
 export const flagCategories = ['release', 'experiment', 'operational', 'kill-switch', 'permission'] as const
 export const operators = ['equals', 'not-equals', 'contains', 'in', 'not-in', 'greater-than', 'less-than'] as const
 export const environmentKinds = ['development', 'quality', 'production'] as const
-export const roles = ['administrator', 'tech-lead', 'developer', 'qa', 'viewer'] as const
+export const roles = ['ADMIN', 'TECH_LEAD', 'DEVELOPER', 'QA', 'VIEWER'] as const
 
 export type FlagType = (typeof flagTypes)[number]
 export type FlagCategory = (typeof flagCategories)[number]
@@ -13,14 +13,39 @@ export type Operator = (typeof operators)[number]
 export type EnvironmentKind = (typeof environmentKinds)[number]
 export type Role = (typeof roles)[number]
 
-export const permissions = {
-  createProject: ['administrator', 'developer'],
-  createFlag: ['administrator', 'tech-lead', 'developer'],
-  createEnvironment: ['administrator', 'tech-lead', 'developer'],
-  configureFlag: ['administrator', 'tech-lead'],
-  viewReportsAndAudit: ['administrator'],
-  manageUsers: ['administrator'],
-} as const satisfies Record<string, readonly Role[]>
+export const permissions = [
+  'projects:read', 'projects:create', 'projects:update', 'projects:delete',
+  'environments:read', 'environments:create', 'environments:update', 'environments:delete',
+  'flags:read', 'flags:create', 'flags:update', 'flags:delete', 'flags:toggle',
+  'audit:read', 'users:manage', 'roles:manage', 'settings:manage', 'integrations:manage',
+] as const
+export type Permission = (typeof permissions)[number]
+const readPermissions = ['projects:read', 'environments:read', 'flags:read'] as const
+const operationalPermissions = permissions.filter((permission) =>
+  permission.startsWith('projects:') || permission.startsWith('environments:') || permission.startsWith('flags:'))
+export const rolePermissions: Readonly<Record<Role, readonly Permission[]>> = {
+  ADMIN: permissions,
+  TECH_LEAD: [...operationalPermissions, 'audit:read'],
+  DEVELOPER: operationalPermissions,
+  QA: [...readPermissions, 'flags:toggle'],
+  VIEWER: readPermissions,
+}
+
+export function permissionsForRole(role: unknown): readonly Permission[] {
+  return typeof role === 'string' && Object.hasOwn(rolePermissions, role) ? rolePermissions[role as Role] : []
+}
+
+export function hasPermission(user: Pick<CurrentUser, 'role'> | null | undefined, permission: Permission): boolean {
+  return permissionsForRole(user?.role).includes(permission)
+}
+
+export function hasAnyPermission(user: Pick<CurrentUser, 'role'> | null | undefined, required: readonly Permission[]): boolean {
+  return required.some((permission) => hasPermission(user, permission))
+}
+
+export function hasAllPermissions(user: Pick<CurrentUser, 'role'> | null | undefined, required: readonly Permission[]): boolean {
+  return !!user && permissionsForRole(user.role).length > 0 && required.every((permission) => hasPermission(user, permission))
+}
 
 export interface EvaluationResult {
   project: string
@@ -84,7 +109,11 @@ export interface FeatureFlag {
 
 export interface AuditEvent {
   id: string
+  userId: string | null
   actor: string
+  actorRole: Role | null
+  resourceType: string | null
+  resourceId: string | null
   projectId: string | null
   project: { name: string; slug: string } | null
   flagId: string | null
@@ -110,6 +139,7 @@ export interface CurrentUser {
   username: string
   name: string
   role: Role
+  permissions: readonly Permission[]
   environmentCodes: string[] | null
 }
 
@@ -140,17 +170,13 @@ export function newConfiguration(value: Json): Configuration {
   return { enabled: false, killSwitch: false, value: typeof value === 'boolean' ? true : value, offValue: value, rollout: 100, match: 'and', rules: [] }
 }
 
-export function hasRole(user: CurrentUser | undefined | null, allowed: readonly Role[]): boolean {
-  return !!user && allowed.includes(user.role)
+export function mayAccessEnvironment(user: CurrentUser | undefined | null, environment: Environment): boolean {
+  if (!user) return false
+  return hasPermission(user, 'settings:manage') || user.environmentCodes === null || user.environmentCodes.includes(environment.code)
 }
 
-export function mayWriteEnvironment(user: CurrentUser | undefined | null, environment: Environment): boolean {
-  if (!user) return false
-  if (user.role === 'administrator') return true
-  if (user.environmentCodes && !user.environmentCodes.includes(environment.code)) return false
-  return user.role === 'tech-lead' ||
-    (user.role === 'developer' && environment.kind === 'development') ||
-    (user.role === 'qa' && environment.kind === 'quality')
+export function mayWriteEnvironment(user: CurrentUser | undefined | null, environment: Environment, permission: Permission = 'flags:toggle'): boolean {
+  return hasPermission(user, permission) && mayAccessEnvironment(user, environment)
 }
 
 export function isJson(value: unknown): value is Json {

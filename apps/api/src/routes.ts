@@ -2,15 +2,15 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { settings } from './config'
-import type { EvaluationContext } from '@feature-control/shared-types'
-import { newConfiguration, permissions, roles } from '@feature-control/shared-types'
-import { createLocalIdentity, requireRole, sessionAge } from './providers/auth'
+import type { EvaluationContext, Permission } from '@feature-control/shared-types'
+import { newConfiguration, roles } from '@feature-control/shared-types'
+import { createLocalIdentity, requirePermission, sessionAge } from './providers/auth'
 import { flagInclude, listProjects, requireFlag, requireProject, requireProjectEnvironment, toFlag, toProject } from './repositories/flags'
 import * as schema from './schemas/contracts'
 import { createAdminService } from './services/admin'
 import { evaluate } from './services/evaluate'
 import { ApiError } from './domain/errors'
-import { integrationInput } from './adapters/integrations'
+import { integrationRequest } from './adapters/integrations'
 import { health } from './services/health'
 
 const params = z.object({ id: schema.id })
@@ -27,14 +27,18 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
     return identity.authenticate(request.cookies[cookie])
   }
 
-  function user({ username, name, role, environmentCodes }: Awaited<ReturnType<typeof actor>>) {
-    return { username, name, role, environmentCodes }
+  function user({ username, name, role, permissions, environmentCodes }: Awaited<ReturnType<typeof actor>>) {
+    return { username, name, role, permissions, environmentCodes }
   }
 
-  function adminRoute(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, summary: string,
+  function adminRoute(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, permission: Permission | 'session', summary: string,
     handler: (request: FastifyRequest, current: Awaited<ReturnType<typeof actor>>, reply: FastifyReply) => unknown) {
     app.route({ method, url: '/api/v1' + url, schema: { summary, tags: ['Administração'], security: [{ session: [] }] },
-      handler: async (request, reply) => handler(request, await actor(request), reply) })
+      handler: async (request, reply) => {
+        const current = await actor(request)
+        if (permission !== 'session') requirePermission(current, permission)
+        return handler(request, current, reply)
+      } })
   }
 
   app.get('/health', { schema: { summary: 'Estado do processo' } }, async () => ({ status: 'ok' }))
@@ -48,7 +52,7 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
   })
 
   app.post('/api/v1/auth/login', {
-    config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
+    config: { rateLimit: { max: settings.loginRateLimitMax, timeWindow: '1 minute' } },
     schema: { summary: 'Iniciar sessão local', body: z.toJSONSchema(schema.loginInput, { target: 'draft-7' }), tags: ['Sessão'] },
   }, async (request, reply) => {
     const { username, password } = schema.loginInput.parse(request.body)
@@ -59,7 +63,7 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
   app.post('/api/v1/auth/logout', { schema: { summary: 'Encerrar sessão', tags: ['Sessão'] } }, async (_request, reply) => {
     return reply.clearCookie(cookie, { path: '/' }).code(204).send()
   })
-  adminRoute('GET', '/auth/me', 'Consultar sessão', (_request, current) => user(current))
+  adminRoute('GET', '/auth/me', 'session', 'Consultar sessão', (_request, current) => user(current))
   app.patch('/api/v1/auth/password', {
     config: { rateLimit: { max: 15, timeWindow: '1 minute' } },
     schema: { summary: 'Alterar a própria senha', tags: ['Sessão'], security: [{ session: [] }] },
@@ -70,16 +74,16 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
     return reply.setCookie(cookie, token, cookieOptions).code(204).send()
   })
 
-  adminRoute('GET', '/users', 'Listar contas e perfis de acesso', (request, current) => {
+  adminRoute('GET', '/users', 'users:manage', 'Listar contas e perfis de acesso', (request, current) => {
     const { page, limit } = schema.page.parse(request.query)
     return admin.users(current, page, limit)
   })
-  adminRoute('POST', '/users', 'Cadastrar usuário', async (request, current, reply) => {
+  adminRoute('POST', '/users', 'users:manage', 'Cadastrar usuário', async (request, current, reply) => {
     const account = await admin.createUser(current, schema.createUser.parse(request.body))
     return reply.code(201).send(account)
   })
   const userRole = z.strictObject({ role: z.enum(roles), reason: schema.reason })
-  adminRoute('PATCH', '/users/:id/role', 'Alterar perfil de acesso', (request, current) => {
+  adminRoute('PATCH', '/users/:id/role', 'roles:manage', 'Alterar perfil de acesso', (request, current) => {
     const { role, reason } = userRole.parse(request.body)
     return admin.changeUserRole(current, params.parse(request.params).id, role, reason)
   })
@@ -94,42 +98,52 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
     return evaluate(db, typeof key === 'string' ? key : undefined, project, environment, context as EvaluationContext, keys)
   })
 
-  adminRoute('GET', '/projects', 'Listar projetos', async (request) => {
+  adminRoute('GET', '/projects', 'projects:read', 'Listar projetos', async (request) => {
     const { page, limit } = schema.page.parse(request.query)
     const [total, rows] = await listProjects(db, page, limit)
     return { items: rows.map(toProject), total, page, limit }
   })
-  adminRoute('POST', '/projects', 'Criar projeto', async (request, current, reply) => {
-    const { reason, confirmProduction, ...data } = schema.projectInput.extend(schema.mutation.shape).parse(request.body)
+  adminRoute('POST', '/projects', 'projects:create', 'Criar projeto', async (request, current, reply) => {
+    const { reason, confirmProduction, ...data } = schema.projectInput.extend(schema.mutation.shape).strict().parse(request.body)
     reply.code(201)
     return admin.createProject(current, data, { reason, confirmProduction })
   })
-  adminRoute('GET', '/projects/:id', 'Consultar projeto', (request) => requireProject(db, params.parse(request.params).id))
-  adminRoute('PATCH', '/projects/:id', 'Editar projeto', (request, current) => {
+  adminRoute('GET', '/projects/:id', 'projects:read', 'Consultar projeto', (request) => requireProject(db, params.parse(request.params).id))
+  adminRoute('PATCH', '/projects/:id', 'projects:update', 'Editar projeto', (request, current) => {
     const { reason, confirmProduction, ...data } = schema.projectInput.extend({
       description: schema.projectInput.shape.description.removeDefault(),
-    }).partial().extend(schema.mutation.shape).parse(request.body)
+    }).partial().extend(schema.mutation.shape).strict().parse(request.body)
     return admin.updateProject(current, params.parse(request.params).id, data, { reason, confirmProduction })
   })
-  adminRoute('DELETE', '/projects/:id', 'Arquivar projeto', (request, current) =>
-    admin.updateProject(current, params.parse(request.params).id, {}, schema.mutation.parse(request.body), true))
-  adminRoute('POST', '/projects/:id/environments', 'Adicionar ambiente', (request, current) => {
-    const { reason, confirmProduction, ...data } = schema.environmentInput.extend(schema.mutation.shape).parse(request.body)
+  adminRoute('DELETE', '/projects/:id', 'projects:delete', 'Arquivar projeto', (request, current) =>
+    admin.updateProject(current, params.parse(request.params).id, {}, schema.mutation.strict().parse(request.body), true))
+  adminRoute('POST', '/projects/:id/environments', 'environments:create', 'Adicionar ambiente', (request, current) => {
+    const { reason, confirmProduction, ...data } = schema.environmentInput.extend(schema.mutation.shape).strict().parse(request.body)
     return admin.addEnvironment(current, params.parse(request.params).id, data, { reason, confirmProduction })
   })
-  adminRoute('GET', '/projects/:id/client-keys', 'Consultar identificadores públicos', async (request) => {
-    const project = await requireProject(db, params.parse(request.params).id)
-    return db.clientKey.findMany({ where: { projectId: project.id }, select: { environmentCode: true, publicKey: true } })
+  adminRoute('PATCH', '/projects/:id/environments/:environment', 'environments:update', 'Editar ambiente do projeto', (request, current) => {
+    const { id, environment } = scope.parse(request.params)
+    const { reason, confirmProduction, ...data } = schema.environmentInput.omit({ code: true }).partial()
+      .extend(schema.mutation.shape).strict().parse(request.body)
+    return admin.updateEnvironment(current, id, environment, data, { reason, confirmProduction })
   })
-  adminRoute('GET', '/projects/:id/flags', 'Listar flags', (request) =>
+  adminRoute('DELETE', '/projects/:id/environments/:environment', 'environments:delete', 'Arquivar ambiente do projeto', (request, current) => {
+    const { id, environment } = scope.parse(request.params)
+    return admin.updateEnvironment(current, id, environment, {}, schema.mutation.strict().parse(request.body), true)
+  })
+  adminRoute('GET', '/projects/:id/client-keys', 'flags:read', 'Consultar identificadores públicos', async (request) => {
+    const project = await requireProject(db, params.parse(request.params).id)
+    return db.clientKey.findMany({ where: { projectId: project.id, environment: { archived: false } }, select: { environmentCode: true, publicKey: true } })
+  })
+  adminRoute('GET', '/projects/:id/flags', 'flags:read', 'Listar flags', (request) =>
     admin.flags(params.parse(request.params).id, schema.flagQuery.parse(request.query)))
-  adminRoute('POST', '/projects/:id/flags', 'Criar flag', (request, current, reply) => {
+  adminRoute('POST', '/projects/:id/flags', 'flags:create', 'Criar flag', (request, current, reply) => {
     const { reason, confirmProduction, ...data } = schema.createFlag.parse(request.body)
     reply.code(201)
     return admin.createFlag(current, params.parse(request.params).id, data, { reason, confirmProduction })
   })
-  adminRoute('GET', '/flags/:id', 'Consultar flag', (request) => requireFlag(db, params.parse(request.params).id))
-  adminRoute('PATCH', '/flags/:id', 'Editar flag', (request, current) => {
+  adminRoute('GET', '/flags/:id', 'flags:read', 'Consultar flag', (request) => requireFlag(db, params.parse(request.params).id))
+  adminRoute('PATCH', '/flags/:id', 'flags:update', 'Editar flag', (request, current) => {
     const { reason, confirmProduction, ...data } = schema.flagInput.omit({ type: true, key: true })
       .extend({
         description: schema.flagInput.shape.description.removeDefault(),
@@ -137,47 +151,51 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
         tags: schema.flagInput.shape.tags.removeDefault(),
         expiresAt: schema.flagInput.shape.expiresAt.removeDefault(),
       })
-      .partial().extend(schema.mutation.shape).parse(request.body)
+      .partial().extend(schema.mutation.shape).strict().parse(request.body)
     return admin.updateFlag(current, params.parse(request.params).id, data, { reason, confirmProduction })
   })
-  adminRoute('DELETE', '/flags/:id', 'Arquivar flag', (request, current) =>
-    admin.updateFlag(current, params.parse(request.params).id, {}, schema.mutation.parse(request.body), true))
-  adminRoute('GET', '/flags/:id/environments', 'Consultar ambientes da flag', async (request) => {
+  adminRoute('DELETE', '/flags/:id', 'flags:delete', 'Arquivar flag', (request, current) =>
+    admin.updateFlag(current, params.parse(request.params).id, {}, schema.mutation.strict().parse(request.body), true))
+  adminRoute('GET', '/flags/:id/environments', 'environments:read', 'Consultar ambientes da flag', async (request) => {
     const flag = await requireFlag(db, params.parse(request.params).id)
     const project = await requireProject(db, flag.projectId)
     return { environments: project.environments, configurations: flag.configurations }
   })
-  adminRoute('PATCH', '/flags/:id/environments/:environment', 'Editar configuração de ambiente', (request, current) => {
+  adminRoute('PATCH', '/flags/:id/environments/:environment', 'flags:update', 'Editar configuração de ambiente', (request, current) => {
     const { id, environment } = scope.parse(request.params)
     const { reason, confirmProduction, ...patch } = schema.configuration.omit({ killSwitch: true }).partial()
       .extend(schema.mutation.shape).strict().parse(request.body)
     return admin.updateConfiguration(current, id, environment, patch, { reason, confirmProduction })
   })
-  adminRoute('POST', '/flags/:id/kill-switch', 'Ativar ou desativar Kill Switch', (request, current) => {
+  adminRoute('PATCH', '/flags/:id/environments/:environment/status', 'flags:toggle', 'Ativar ou desativar flag no ambiente', (request, current) => {
+    const { id, environment } = scope.parse(request.params)
+    const { enabled, ...change } = schema.flagStatus.parse(request.body)
+    return admin.toggle(current, id, environment, enabled, change)
+  })
+  adminRoute('POST', '/flags/:id/kill-switch', 'flags:update', 'Ativar ou desativar Kill Switch', (request, current) => {
     const { environment, active, ...change } = schema.mutation.extend({
       environment: schema.environmentCode, active: z.boolean(),
-    }).parse(request.body)
+    }).strict().parse(request.body)
     return admin.killSwitch(current, params.parse(request.params).id, environment, active, change)
   })
-  const rollback = z.object({ environment: schema.environmentCode, revision: revisionNumber })
-  adminRoute('POST', '/flags/:id/rollback/preview', 'Prévia da restauração', (request, current) => {
+  const rollback = z.strictObject({ environment: schema.environmentCode, revision: revisionNumber })
+  adminRoute('POST', '/flags/:id/rollback/preview', 'flags:update', 'Prévia da restauração', (request, current) => {
     const input = rollback.parse(request.body)
     return admin.preview(current, params.parse(request.params).id, input.environment, input.revision)
   })
-  adminRoute('POST', '/flags/:id/rollback', 'Restaurar configuração', (request, current) => {
+  adminRoute('POST', '/flags/:id/rollback', 'flags:update', 'Restaurar configuração', (request, current) => {
     const { environment, revision, expectedRevision, ...change } = rollback.extend({
       ...schema.mutation.shape, expectedRevision: revisionNumber,
     }).parse(request.body)
     return admin.rollback(current, params.parse(request.params).id, environment, revision, expectedRevision, change)
   })
-  adminRoute('POST', '/projects/:id/compare/copy', 'Copiar configuração entre ambientes', (request, current) => {
+  adminRoute('POST', '/projects/:id/compare/copy', 'flags:update', 'Copiar configuração entre ambientes', (request, current) => {
     const { source, target, flagIds, ...change } = schema.mutation.extend({
       source: schema.environmentCode, target: schema.environmentCode, flagIds: z.array(schema.id).min(1).max(100).optional(),
-    }).parse(request.body)
+    }).strict().parse(request.body)
     return admin.copy(current, params.parse(request.params).id, source, target, flagIds, change)
   })
-  adminRoute('GET', '/flags/:id/history', 'Consultar revisões da flag', async (request, current) => {
-    requireRole(current, permissions.configureFlag)
+  adminRoute('GET', '/flags/:id/history', 'audit:read', 'Consultar revisões da flag', async (request) => {
     const flag = await requireFlag(db, params.parse(request.params).id)
     const { environment, page, limit } = schema.page.extend({ environment: schema.environmentCode.optional() }).parse(request.query)
     if (environment) requireProjectEnvironment(await requireProject(db, flag.projectId), environment)
@@ -187,17 +205,16 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
     })])
     return { items: rows.map((row) => ({ ...row, snapshot: schema.configuration.parse(row.snapshot) })), total, page, limit }
   })
-  adminRoute('GET', '/audit', 'Consultar auditoria', async (request, current) => {
-    requireRole(current, permissions.viewReportsAndAudit)
-    const { project, flagId, environment, page, limit } = schema.page.extend({
+  adminRoute('GET', '/audit', 'audit:read', 'Consultar auditoria', async (request) => {
+    const { project, flagId, environment, actor, operation, page, limit } = schema.page.extend({
+      actor: z.string().max(80).optional(), operation: z.string().max(100).optional(),
       project: schema.id.optional(), flagId: schema.id.optional(), environment: schema.environmentCode.optional(),
     }).parse(request.query)
-    return admin.audit({ projectId: project ? (await requireProject(db, project)).id : undefined, flagId, environmentCode: environment }, page, limit)
+    return admin.audit({ actor, operation, projectId: project ? (await requireProject(db, project)).id : undefined, flagId, environmentCode: environment }, page, limit)
   })
-  adminRoute('GET', '/summary', 'Consultar indicadores da plataforma', async (_request, current) => {
-    requireRole(current, permissions.viewReportsAndAudit)
+  adminRoute('GET', '/summary', 'audit:read', 'Consultar indicadores da plataforma', async () => {
     const [projects, rows] = await db.$transaction([
-      db.project.findMany({ include: { environments: { include: { environment: true } }, _count: { select: { flags: true } } } }),
+      db.project.findMany({ include: { environments: { where: { archived: false }, include: { environment: true } }, _count: { select: { flags: true } } } }),
       db.featureFlag.findMany({ include: flagInclude }),
     ])
     const flags = rows.map(toFlag)
@@ -231,7 +248,7 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
     return { projects: projects.length, flags: flags.length, enabled, inactive, expired, partial, killSwitch, distribution,
       findings, recent: (await admin.audit({}, 1, 8)).items }
   })
-  adminRoute('GET', '/projects/:id/integrations', 'Consultar eventos e versões de deployment', async (request) => {
+  adminRoute('GET', '/projects/:id/integrations', 'environments:read', 'Consultar eventos e versões de deployment', async (request) => {
     const project = await requireProject(db, params.parse(request.params).id)
     const { page, limit } = schema.page.parse(request.query)
     const where = { projectId: project.id }
@@ -249,7 +266,8 @@ export function registerRoutes(app: FastifyInstance, db: PrismaClient) {
       items: events.map((item) => ({ ...item, unknown: z.array(schema.key).parse(item.references).filter((key) => !known.has(key)) })),
     }
   })
-  adminRoute('POST', '/projects/:id/integrations', 'Registrar evento simulado', (request, current) => {
-    return admin.integration(current, params.parse(request.params).id, integrationInput.parse(request.body), schema.mutation.parse(request.body))
+  adminRoute('POST', '/projects/:id/integrations', 'integrations:manage', 'Registrar evento simulado', (request, current) => {
+    const { reason, confirmProduction, ...input } = integrationRequest.parse(request.body)
+    return admin.integration(current, params.parse(request.params).id, input, { reason, confirmProduction })
   })
 }

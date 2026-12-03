@@ -26,6 +26,7 @@ test('destaca somente a aba aberta ao navegar, recarregar e usar o histórico', 
   await expect(page).toHaveURL('/dashboard')
   await page.goto('/projects/ecommerce/flags')
   await page.getByRole('link', { name: 'Pagamento Bemobi', exact: true }).click()
+  await expect(page).toHaveURL(/\/flags\/[^/?]+$/)
   const path = new URL(page.url()).pathname
   await expectSelectedTab(page, 'Visão geral')
   const navigation = page.getByRole('navigation', { name: 'Detalhes da flag' })

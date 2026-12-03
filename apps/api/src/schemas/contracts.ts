@@ -11,6 +11,7 @@ export const key = z.string().trim().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).ma
 export const environmentCode = z.string().trim().regex(/^[A-Z][A-Z0-9_-]{1,23}$/)
 export const reason = clean.pipe(z.string().min(3).max(300))
 export const mutation = z.object({ reason, confirmProduction: z.boolean().optional() })
+export const flagStatus = mutation.extend({ enabled: z.boolean() }).strict()
 const password = z.string().min(1).max(256)
 const newPassword = password.min(8, 'Use pelo menos 8 caracteres')
 export const loginInput = z.object({ username: z.string().trim().min(1).max(80), password })
@@ -45,11 +46,11 @@ export const flagInput = z.object({
   tags: z.array(clean.pipe(z.string().min(1).max(32))).max(12).default([]),
   expiresAt: z.iso.datetime({ offset: true }).nullable().default(null),
 })
-export const createFlag = flagInput.extend(mutation.shape).refine(
+export const createFlag = flagInput.extend(mutation.shape).strict().refine(
   (flag) => matchesType(flag.type, flag.defaultValue),
   { path: ['defaultValue'], message: 'Valor padrão incompatível com o tipo' },
 )
-export const ruleInput = z.object({
+export const ruleInput = z.strictObject({
   attribute: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/),
   operator: z.enum(operators),
   value: z.json(),

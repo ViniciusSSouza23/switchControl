@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { environmentCode, key } from '../schemas/contracts'
+import { environmentCode, key, mutation } from '../schemas/contracts'
 
 function codeReferences(code: string): string[] {
   const calls = /\b(?:useFeatureFlag|getBoolean|getString|getNumber|getObject)\s*\(\s*['"]([a-z][a-z0-9-]*)['"]|<FeatureFlag\b[^>]*\bname=['"]([a-z][a-z0-9-]*)['"]/g
@@ -16,6 +16,9 @@ const azure = z.object({
   environment: environmentCode, version: z.string().trim().min(1).max(80),
 })
 export const integrationInput = z.discriminatedUnion('provider', [github, azure])
+export const integrationRequest = z.discriminatedUnion('provider', [
+  github.extend(mutation.shape).strict(), azure.extend(mutation.shape).strict(),
+])
 export type IntegrationInput = z.output<typeof integrationInput>
 
 export interface IntegrationAdapter<Input extends IntegrationInput> {

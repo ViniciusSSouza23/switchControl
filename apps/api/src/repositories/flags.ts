@@ -11,7 +11,7 @@ export const flagInclude = {
   configurations: { include: { rules: { orderBy: { position: 'asc' } } } },
 } satisfies Prisma.FeatureFlagInclude
 const projectInclude = {
-  environments: { include: { environment: true } },
+  environments: { where: { archived: false }, include: { environment: true } },
   _count: { select: { flags: { where: { status: 'active' } } } },
 } satisfies Prisma.ProjectInclude
 type FlagRow = Prisma.FeatureFlagGetPayload<{ include: typeof flagInclude }>
@@ -50,7 +50,7 @@ export function toProject(row: ProjectRow): Project {
     id: row.id, name: row.name, slug: row.slug, description: row.description,
     status: row.status as Project['status'], revision: row.revision,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
-    environments: row.environments.map(({ environment }) => toEnvironment(environment)).sort((a, b) =>
+    environments: row.environments.map(({ environment, name, kind }) => toEnvironment({ ...environment, name: name ?? environment.name, kind: kind ?? environment.kind })).sort((a, b) =>
       (a.kind === 'production' ? 1 : 0) - (b.kind === 'production' ? 1 : 0) ||
       (a.kind === 'quality' ? 1 : 0) - (b.kind === 'quality' ? 1 : 0) || a.code.localeCompare(b.code, undefined, { numeric: true })),
     flagCount: row._count.flags,

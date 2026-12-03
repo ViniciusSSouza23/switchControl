@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { hasRole, mayWriteEnvironment, permissions } from '@feature-control/shared-types'
+import { mayWriteEnvironment } from '@feature-control/shared-types'
 import type { FeatureFlag } from '@feature-control/shared-types'
 import { api } from '~/services/api'
 import { categoryLabels, writableFlag } from '~/services/flags'
@@ -13,13 +13,13 @@ const { data, status, error, refresh } = useAsyncData(
 )
 const flag = computed(() => (data.value?.projectId === project.value?.id ? data.value : undefined))
 const selected = computed(() => project.value?.environments.find((item) => item.code === store.environment))
-const canConfigure = computed(() => hasRole(store.user, permissions.configureFlag))
+const canConfigure = computed(() => store.hasPermission('flags:update'))
 const tabs = computed(() => ({
   overview: 'Visão geral',
   environments: 'Ambientes',
   targeting: 'Segmentação',
   rollout: 'Rollout',
-  ...(canConfigure.value ? { history: 'Histórico' } : {}),
+  ...(store.hasPermission('audit:read') ? { history: 'Histórico' } : {}),
   integration: 'Integração',
 }))
 const tab = computed(() =>
@@ -99,7 +99,7 @@ function update(patch: Record<string, unknown>, archive = false) {
         <EnvironmentSelect v-model="store.environment" :environments="project.environments" />
       </div>
       <template v-if="tab === 'overview'">
-        <FlagForm v-if="editing" :key="flag.id" :flag="flag" @submit="update" @cancel="editing = false" />
+        <FlagForm v-if="editing && canConfigure" :key="flag.id" :flag="flag" @submit="update" @cancel="editing = false" />
         <section v-else class="panel stack">
           <div class="actions">
             <span class="pill">{{ categoryLabels[flag.category] }}</span><span class="pill">{{

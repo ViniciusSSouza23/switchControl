@@ -13,7 +13,7 @@ export default defineConfig({
     {
       command: 'pnpm db:setup && pnpm --filter @feature-control/api start',
       env: { DATABASE_URL: 'file:./playwright-' + process.pid + '.db', API_PORT: '4410', API_HOST: '127.0.0.1',
-        CORS_ORIGINS: dashboard, DEMO_PASSWORD: 'demo-flags' },
+        CORS_ORIGINS: dashboard, DEMO_PASSWORD: 'demo-flags', API_RATE_LIMIT_MAX: '2000', API_LOGIN_RATE_LIMIT_MAX: '100' },
       url: api + '/ready', timeout: 90_000, reuseExistingServer: false,
     },
     {

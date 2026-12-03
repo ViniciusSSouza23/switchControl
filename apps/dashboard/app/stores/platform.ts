@@ -1,4 +1,5 @@
-import type { CurrentUser, Page, Project } from '@feature-control/shared-types'
+import { hasPermission as checkPermission, hasAnyPermission as checkAnyPermission, hasAllPermissions as checkAllPermissions } from '@feature-control/shared-types'
+import type { CurrentUser, Page, Permission, Project } from '@feature-control/shared-types'
 import { api } from '~/services/api'
 
 export const usePlatform = defineStore('platform', () => {
@@ -12,7 +13,7 @@ export const usePlatform = defineStore('platform', () => {
   let hide: ReturnType<typeof setTimeout> | undefined
 
   watch(() => user.value?.role, (role) => {
-    environment.value = role === 'developer' ? 'ST1' : 'UAT3'
+    environment.value = role === 'DEVELOPER' ? 'ST1' : 'UAT3'
   })
 
   async function session() {
@@ -34,5 +35,8 @@ export const usePlatform = defineStore('platform', () => {
     notice.value = { text, error }
     hide = setTimeout(() => { notice.value = undefined }, 6500)
   }
-  return { user, initialized, projects, project, selected, environment, notice, session, loadProjects, notify }
+  const hasPermission = (permission: Permission) => checkPermission(user.value, permission)
+  const hasAnyPermission = (permissions: readonly Permission[]) => checkAnyPermission(user.value, permissions)
+  const hasAllPermissions = (permissions: readonly Permission[]) => checkAllPermissions(user.value, permissions)
+  return { user, initialized, projects, project, selected, environment, notice, session, loadProjects, notify, hasPermission, hasAnyPermission, hasAllPermissions }
 })

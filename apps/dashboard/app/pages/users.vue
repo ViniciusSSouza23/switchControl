@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { hasRole, permissions, roles } from '@feature-control/shared-types'
+import { hasPermission, roles } from '@feature-control/shared-types'
 import type { Page, Role, UserAccount } from '@feature-control/shared-types'
 import { homePath, roleLabels } from '~/services/access'
 import { api, errorMessage } from '~/services/api'
@@ -10,7 +10,7 @@ const page = ref(1)
 const showCreate = ref(false)
 const registering = ref(false)
 const registerError = ref('')
-const createForm = reactive({ name: '', username: '', password: '', role: 'viewer' as Role, reason: '' })
+const createForm = reactive({ name: '', username: '', password: '', role: 'VIEWER' as Role, reason: '' })
 const { data, status, error, refresh } = useAsyncData('users', () =>
   api<Page<UserAccount>>('/users', { query: { page: page.value } }), { watch: [page] })
 const drafts = ref<Record<string, Role>>({})
@@ -19,17 +19,17 @@ watch(data, (result) => {
 }, { immediate: true })
 
 const roleDescriptions: Record<Role, string> = {
-  administrator: 'Gerencia usuários, projetos, flags, ambientes e relatórios.',
-  'tech-lead': 'Edita flags, configura ambientes e consulta o histórico das flags.',
-  developer: 'Cria projetos, flags e ambientes de desenvolvimento. Altera a ativação em desenvolvimento.',
-  qa: 'Altera a ativação em homologação.',
-  viewer: 'Consulta projetos, flags e ambientes.',
+  ADMIN: 'Gerencia todos os recursos, usuários, permissões, configurações e integrações.',
+  TECH_LEAD: 'Gerencia projetos, ambientes e flags em qualquer ambiente e consulta a auditoria.',
+  DEVELOPER: 'Gerencia projetos, ambientes e flags em qualquer ambiente.',
+  QA: 'Consulta projetos, ambientes e flags e altera exclusivamente a ativação das flags.',
+  VIEWER: 'Consulta projetos, flags e ambientes.',
 }
 
 function closeRegistration() {
   showCreate.value = false
   registerError.value = ''
-  Object.assign(createForm, { name: '', username: '', password: '', role: 'viewer', reason: '' })
+  Object.assign(createForm, { name: '', username: '', password: '', role: 'VIEWER', reason: '' })
 }
 
 async function registerUser() {
@@ -58,8 +58,8 @@ function saveRole(account: UserAccount) {
       data.value = { ...data.value, items: data.value.items.map((item) => item.id === updated.id ? updated : item) }
     }
     if (store.user?.username === updated.username) {
-      store.user = updated
-      if (!hasRole(updated, permissions.manageUsers)) await navigateTo(homePath(updated))
+      await store.session()
+      await navigateTo(store.user ? homePath(store.user) : '/login')
     }
   })
 }
@@ -68,7 +68,7 @@ function saveRole(account: UserAccount) {
 <template>
   <header class="page-heading">
     <div><h1>Usuários</h1><p>Cadastre contas e gerencie seus perfis de acesso.</p></div>
-    <ElButton v-if="!showCreate && hasRole(store.user, permissions.manageUsers)" type="primary" @click="showCreate = true">
+    <ElButton v-if="!showCreate && store.hasPermission('users:manage')" type="primary" @click="showCreate = true">
       <Icon name="lucide:plus" /> Novo usuário
     </ElButton>
   </header>
@@ -105,7 +105,7 @@ function saveRole(account: UserAccount) {
           <tr v-for="account in data?.items" :key="account.id">
             <td><strong>{{ account.name }}</strong><small>{{ account.username }}</small></td>
             <td>{{ roleLabels[account.role] }}</td>
-            <td>{{ account.role === 'administrator' || !account.environmentCodes ? 'Conforme o perfil' : account.environmentCodes.join(', ') || 'Nenhum ambiente' }}</td>
+            <td>{{ hasPermission(account, 'settings:manage') || !account.environmentCodes ? 'Conforme o perfil' : account.environmentCodes.join(', ') || 'Nenhum ambiente' }}</td>
             <td>
               <form class="actions" @submit.prevent="saveRole(account)">
                 <ElSelect v-model="drafts[account.id]" :aria-label="'Perfil de ' + account.username">

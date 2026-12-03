@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { permissionsForRole } from '@feature-control/shared-types'
 import { createFeatureFlagsClient } from '../../../packages/feature-flags-core/src'
 import { createApp } from '../src/app'
 import { hashPassword } from '../src/providers/auth'
@@ -34,9 +35,9 @@ beforeAll(async () => {
   } finally { sqlite.close() }
 
   const accounts = [
-    ['admin', 'administrator'], ['lead', 'tech-lead'], ['dev', 'developer'], ['qa', 'qa'], ['viewer', 'viewer'],
+    ['admin', 'ADMIN'], ['lead', 'TECH_LEAD'], ['dev', 'DEVELOPER'], ['qa', 'QA'], ['viewer', 'VIEWER'],
   ]
-  await db.role.createMany({ data: accounts.map(([, id]) => ({ id })) })
+  for (const [, id] of accounts) await db.role.upsert({ where: { id }, create: { id }, update: {} })
   await db.user.createMany({ data: accounts.map(([username, roleId]) => ({
     username, name: username, roleId, passwordHash: hashPassword('test-password'),
     environmentCodes: username === 'qa' ? ['UAT3'] : undefined,
@@ -80,7 +81,8 @@ it('persiste mudanças por ambiente, autoriza por perfil, avalia com o SDK e res
   const sdk = createFeatureFlagsClient({ apiUrl: 'http://local', project: 'teste', environment: 'UAT3', clientKey: key.publicKey, fetch, retries: 0 })
   await sdk.refresh()
   expect(sdk.getBoolean('bemobi-payment')).toBe(false)
-  expect((await request('PATCH', base + '/environments/UAT3', { enabled: true, ...change }, dev)).statusCode).toBe(403)
+  expect((await request('PATCH', base + '/environments/UAT3', { enabled: true, ...change }, dev)).statusCode).toBe(200)
+  await request('PATCH', base + '/environments/UAT3', { enabled: false, ...change }, dev)
   expect((await request('PATCH', base + '/environments/PROD', { enabled: true, ...change })).statusCode).toBe(400)
   const edit = await request('PATCH', base + '/environments/UAT3', { enabled: true, ...change })
   expect(edit.statusCode, edit.body).toBe(200)
@@ -101,7 +103,7 @@ it('persiste mudanças por ambiente, autoriza por perfil, avalia com o SDK e res
   await sdk.refresh()
   expect(sdk.getBoolean('bemobi-payment', true)).toBe(false)
   const audit = (await request('GET', '/audit?project=teste&environment=UAT3')).json()
-  expect(audit.items.map(({ operation }: { operation: string }) => operation)).toEqual(['configuration.rollback', 'configuration.updated'])
+  expect(audit.items.slice(0, 2).map(({ operation }: { operation: string }) => operation)).toEqual(['configuration.rollback', 'configuration.updated'])
   sdk.destroy()
 })
 
@@ -140,17 +142,17 @@ it('aplica as permissões de catálogo, configuração e relatórios por perfil'
   expect(environment.statusCode, environment.body).toBe(200)
   expect((await request('POST', project + '/environments', {
     code: 'UAT5', name: 'Homologação 5', kind: 'quality', ...change,
-  }, dev)).statusCode).toBe(403)
+  }, dev)).statusCode).toBe(200)
 
   const flagPath = '/flags/' + flag.json().id
   const toggle = { enabled: true, ...change }
   const st = flagPath + '/environments/ST1'
   const uat = flagPath + '/environments/UAT3'
   expect((await request('PATCH', st, toggle, dev)).statusCode).toBe(200)
-  expect((await request('PATCH', st, { rollout: 50, ...change }, dev)).statusCode).toBe(403)
+  expect((await request('PATCH', st, { rollout: 50, ...change }, dev)).statusCode).toBe(200)
   expect((await request('PATCH', st, toggle, qa)).statusCode).toBe(403)
-  expect((await request('PATCH', uat, toggle, qa)).statusCode).toBe(200)
-  expect((await request('PATCH', flagPath + '/environments/UAT2', toggle, qa)).statusCode).toBe(403)
+  expect((await request('PATCH', uat + '/status', toggle, qa)).statusCode).toBe(200)
+  expect((await request('PATCH', flagPath + '/environments/UAT2/status', toggle, qa)).statusCode).toBe(403)
   expect((await request('PATCH', uat, { ...toggle, rollout: 50 }, qa)).statusCode).toBe(403)
   expect((await request('PATCH', uat, { rollout: 50, ...change }, lead)).statusCode).toBe(200)
   expect((await request('PATCH', uat, toggle, viewer)).statusCode).toBe(403)
@@ -158,8 +160,8 @@ it('aplica as permissões de catálogo, configuração e relatórios por perfil'
 
   expect((await request('GET', flagPath + '/history', undefined, lead)).statusCode).toBe(200)
   expect((await request('GET', flagPath + '/history', undefined, dev)).statusCode).toBe(403)
-  expect((await request('GET', '/audit', undefined, lead)).statusCode).toBe(403)
-  expect((await request('GET', '/summary', undefined, lead)).statusCode).toBe(403)
+  expect((await request('GET', '/audit', undefined, lead)).statusCode).toBe(200)
+  expect((await request('GET', '/summary', undefined, lead)).statusCode).toBe(200)
   expect((await request('GET', '/summary')).statusCode).toBe(200)
 })
 
@@ -171,10 +173,10 @@ it('altera níveis de acesso e registra a mudança na auditoria', async () => {
   const { items } = (await request('GET', '/users')).json()
   const adminAccount = items.find(({ username }: { username: string }) => username === 'admin')
   const qaAccount = items.find(({ username }: { username: string }) => username === 'qa')
-  expect(qaAccount).toEqual({ id: expect.any(String), username: 'qa', name: 'qa', role: 'qa', environmentCodes: ['UAT3'] })
+  expect(qaAccount).toEqual({ id: expect.any(String), username: 'qa', name: 'qa', role: 'QA', permissions: permissionsForRole('QA'), environmentCodes: ['UAT3'] })
   const qaCookie = await login('qa')
   const rolePath = '/users/' + qaAccount.id + '/role'
-  const change = { role: 'viewer', reason: 'Revisão de acessos' }
+  const change = { role: 'VIEWER', reason: 'Revisão de acessos' }
   expect((await request('GET', '/users', undefined, dev)).statusCode).toBe(403)
   expect((await request('PATCH', rolePath, change, qaCookie)).statusCode).toBe(403)
   expect((await request('PATCH', rolePath, { ...change, role: 'unknown' })).statusCode).toBe(400)
@@ -183,19 +185,19 @@ it('altera níveis de acesso e registra a mudança na auditoria', async () => {
 
   const updated = await request('PATCH', rolePath, change)
   expect(updated.statusCode, updated.body).toBe(200)
-  expect(updated.json()).toEqual({ ...qaAccount, role: 'viewer' })
-  expect((await request('GET', '/auth/me', undefined, qaCookie)).json().role).toBe('viewer')
+  expect(updated.json()).toEqual({ ...qaAccount, role: 'VIEWER', permissions: permissionsForRole('VIEWER') })
+  expect((await request('GET', '/auth/me', undefined, qaCookie)).statusCode).toBe(401)
   expect((await request('PATCH', rolePath, change)).statusCode).toBe(200)
 
   const audit = (await request('GET', '/audit')).json()
   expect(audit.items.filter(({ operation }: { operation: string }) => operation === 'user.role-changed')).toMatchObject([{
     actor: 'admin', project: null, projectId: null, revision: null, reason: change.reason,
-    before: { username: 'qa', role: 'qa' }, after: { username: 'qa', role: 'viewer' },
+    before: { username: 'qa', role: 'QA' }, after: { username: 'qa', role: 'VIEWER' },
   }])
 })
 
 it('permite ao administrador cadastrar uma conta e autenticar com a senha inicial', async () => {
-  const account = { username: 'analista-novo', name: 'Analista novo', role: 'qa', environmentCodes: null }
+  const account = { username: 'analista-novo', name: 'Analista novo', role: 'QA', permissions: permissionsForRole('QA'), environmentCodes: null }
   const reason = 'Acesso para validar homologação'
   const password = ' Senha de teste 123! '
   const input = { username: ' ' + account.username + ' ', name: account.name, role: account.role, password, reason }
